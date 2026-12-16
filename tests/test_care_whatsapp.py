@@ -1,6 +1,6 @@
 """Medicine reminders on the cared-for person's own WhatsApp: opt-in, reminders, "1" to mark taken, STOP."""
 import sys
-from datetime import datetime
+from datetime import datetime, time, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -17,6 +17,11 @@ APP_SECRET = "app-secret"
 ADMIN = {"X-Admin-Key": "admin-secret"}
 PARENT = "919800011122"
 
+def soon():
+    """Tomorrow in India: a day the medicines added during the test (stamped with today's date) are already on."""
+    return datetime.now(care.IST).date() + timedelta(days=1)
+
+
 
 @pytest.fixture
 def wa():
@@ -32,7 +37,7 @@ def api(tmp_path, wa):
 
 
 def at(monkeypatch, hour, minute=5):
-    fixed = datetime(2026, 12, 10, hour, minute, tzinfo=care.IST)
+    fixed = datetime.combine(soon(), time(hour, minute), tzinfo=care.IST)
 
     class FakeNow(datetime):
         @classmethod

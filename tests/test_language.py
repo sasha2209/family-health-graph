@@ -1,5 +1,5 @@
 """The person's language: stored on the server, used for lock-screen pushes and caregiver reminders."""
-from datetime import datetime
+from datetime import datetime, time, timedelta
 
 import pytest
 from cryptography.fernet import Fernet
@@ -10,6 +10,11 @@ from fhg.api import Settings, create_app
 from fhg.push import push_text
 
 ADMIN = {"X-Admin-Key": "admin-secret"}
+
+def soon():
+    """Tomorrow in India: a day the medicines added during the test (stamped with today's date) are already on."""
+    return datetime.now(care.IST).date() + timedelta(days=1)
+
 
 
 @pytest.fixture
@@ -45,7 +50,7 @@ def test_caregiver_reminders_in_each_persons_language(api, monkeypatch):
     cid = f"{uid}.{api.get('/v1/profile', headers=me).json()['family'][0]['id']}"
     api.post(f"/v1/care/{cid}/medications", headers=me, json={"name": "Telma 40", "dosage": "1-0-0"})
     api.post(f"/v1/care/join/{api.post(f'/v1/care/{cid}/invite', headers=me).json()['token']}", headers=sib, json={"name": "Rahul"})
-    fixed = datetime(2026, 12, 10, 8, 10, tzinfo=care.IST)
+    fixed = datetime.combine(soon(), time(8, 10), tzinfo=care.IST)
 
     class FakeNow(datetime):
         @classmethod
