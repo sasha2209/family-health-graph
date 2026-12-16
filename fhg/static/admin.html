@@ -58,6 +58,8 @@
   .b-ok { background: var(--accent-soft); color: var(--accent); } .b-bad { background: var(--high-bg); color: var(--high); }
   .b-warn { background: var(--mod-bg); color: var(--mod); } .b-none { background: var(--bg); color: var(--muted); }
   .secret { font: 13px/1.4 ui-monospace, Menlo, monospace; word-break: break-all; background: var(--mod-bg); border: 1px solid var(--mod); border-radius: 8px; padding: 10px; }
+  .ready-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; align-items: baseline; }
+  .checks td:first-child { width: 104px; } .checks .badge { white-space: nowrap; } .checks .fix { color: var(--muted); font-size: 13px; }
   .msg { padding: 10px 12px; border-radius: 8px; background: var(--info-bg); color: var(--info); }
   .err { padding: 10px 12px; border-radius: 8px; background: var(--high-bg); color: var(--high); }
   [hidden] { display: none !important; }
@@ -93,6 +95,12 @@
   <div id="notice" hidden></div>
 
   <section data-panel="overview" hidden>
+    <div class="card" id="ready-card" style="margin-bottom:14px">
+      <div class="ready-head"><h2 style="margin:0" id="ready-title">Go-live check</h2>
+        <label class="small muted"><input type="checkbox" id="ready-all"> Show passed checks too</label></div>
+      <p class="muted small" id="ready-sub" style="margin:6px 0 10px"></p>
+      <div class="table-wrap"><table class="checks"><tbody id="ready"></tbody></table></div>
+    </div>
     <div class="tiles" id="tiles"></div>
     <div class="card" style="margin-top:14px">
       <h2>Test bookings</h2>
@@ -242,8 +250,26 @@
     catch (err) { const el = $('#login-err'); el.textContent = err.message; el.hidden = false; key = null; }
   });
 
+  // --- go-live check (fhg/readiness.py) ---
+  let readyData = null;
+  const BADGE = { fail: ['b-bad', 'Fix first'], warn: ['b-warn', 'Should fix'], ok: ['b-ok', 'OK'] };
+  function renderReady() {
+    if (!readyData) return;
+    const r = readyData, all = $('#ready-all').checked;
+    $('#ready-title').textContent = r.ready ? 'Go-live check: ready' : 'Go-live check: not ready yet';
+    $('#ready-sub').textContent = `${r.counts.fail} to fix before families sign up · ${r.counts.warn} to fix for the pilot · ${r.counts.ok} OK`;
+    const order = { fail: 0, warn: 1, ok: 2 };
+    const rows = r.checks.filter((c) => all || c.status !== 'ok').sort((a, b) => order[a.status] - order[b.status]);
+    $('#ready').innerHTML = rows.length ? rows.map((c) => `<tr><td><span class="badge ${BADGE[c.status][0]}">${BADGE[c.status][1]}</span></td>
+      <td><strong>${esc(c.title)}</strong> <span class="muted small">· ${esc(c.area)}</span><br>${esc(c.detail)}
+      ${c.fix ? `<div class="fix">${esc(c.fix)}</div>` : ''}</td></tr>`).join('')
+      : '<tr><td colspan="2" class="muted">Everything checks out.</td></tr>';
+  }
+  $('#ready-all').addEventListener('change', renderReady);
+
   // --- overview ---
   const loadOverview = guard(async () => {
+    api('/admin/readiness').then((r) => { readyData = r; renderReady(); }).catch((e) => notice(e.message, true));
     meta = await api('/admin/overview');
     const c = meta.counts;
     const tiles = [['Families', c.users], ['Documents', c.documents], ['Care circles', c.care_circles],

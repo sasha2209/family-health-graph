@@ -107,6 +107,13 @@ first; the preview phone builds (`eas build --profile preview`) point at staging
 
 ## Before the first family signs up
 
+The console's **Overview** opens with a **go-live check** (`GET /admin/readiness`, `fhg/readiness.py`). It checks
+the live settings and data against this list and more: secrets, the public address, email sign-in, WhatsApp,
+background jobs and their last runs, backups (on-site and off-site), error tracking, OCR languages, the grievance
+officer, a clinic and a priced lab, leftover practice clinics, and the study's approved information sheet. Each
+check says what to fix. "Fix first" items must be done before families sign up. It shows only whether a secret is
+set, never its value. Some items it can't see; tick those here:
+
 - [ ] `FHG_ENCRYPTION_KEY` and `FHG_ADMIN_KEY` copied to a password manager.
 - [ ] Off-site backup bucket configured; one restore drill done (`check`, then a real restore on staging).
 - [ ] `FHG_SENTRY_DSN` set, and a test error seen in the tracker with no request data in it.

@@ -20,7 +20,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
-from . import auth, backup as backups, bookings, care, clinic, emergency, i18n, monitoring, pilot, practice, privacy, study, inbound, partners, push, risk_models, trends
+from . import auth, backup as backups, bookings, care, clinic, emergency, i18n, monitoring, pilot, practice, privacy, readiness, study, inbound, partners, push, risk_models, trends
 from .connectors import abdm, smart
 from . import partner_oauth as poauth
 from .clinician_report import render_html as clinician_report_html
@@ -1849,6 +1849,11 @@ def create_app(settings: Optional[Settings] = None,
             admin_failures[ip] = recent + [now]
             raise HTTPException(403, "Admin key required")
         admin_failures.pop(ip, None)
+
+    @app.get("/admin/readiness", dependencies=[Depends(require_admin)])
+    def admin_readiness() -> dict:
+        """Go-live check: every setting and job a pilot needs, with what to fix (fhg/readiness.py)."""
+        return readiness.run(settings, store, os.environ)
 
     @app.post("/admin/practice-clinics", status_code=201, dependencies=[Depends(require_admin)])
     def admin_create_practice_clinic(body: PracticeClinicIn) -> dict:
