@@ -37,6 +37,11 @@ useful family record, that it surfaces things worth acting on, and that people a
 
 ## Weekly review (20 minutes, coordinator + clinic lead)
 
+Every Monday at 09:00 the coordinator gets these numbers by email: new families, items to discuss, tests and
+referrals (including stuck ones), each clinic's "Needs attention" count, privacy concerns, and anything the go-live
+check flags. Set `FHG_PILOT_REPORT_EMAILS` (comma-separated). It contains counts only, never names. Preview it with
+`GET /admin/weekly-summary`, or send it now from the console's *Jobs & backups*.
+
 From the console's **Pilot report** and the portal's **funnel**:
 - New families this week, and the share who added relatives (target: most) and three generations.
 - Families with something to act on: has the clinic lead seen each one?

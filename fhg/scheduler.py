@@ -10,6 +10,7 @@ Times are India time (IST):
 * ``reminders``    daily 10:00       tests still to book, labs that haven't confirmed, results not in
 * ``backup``       daily 02:30       encrypted database backup
 * ``housekeeping`` daily 03:15       delete expired codes, tokens, invites and links
+* ``weekly``       Mondays 09:00     the pilot coordinator's weekly email (fhg/weekly.py)
 """
 from __future__ import annotations
 
@@ -30,6 +31,7 @@ class Job:
     hourly: bool = False
     at: tuple[int, int] = (0, 0)     # (hour, minute) IST, for daily jobs
     first_run_now: bool = False      # on a fresh install, run at once instead of waiting for the next slot
+    weekday: Optional[int] = None    # weekly jobs: 0 = Monday … 6 = Sunday, at ``at``
 
 
 def due_since(job: Job, now: datetime) -> datetime:
@@ -38,6 +40,9 @@ def due_since(job: Job, now: datetime) -> datetime:
     if job.hourly:
         return local.replace(minute=0, second=0, microsecond=0)
     slot = local.replace(hour=job.at[0], minute=job.at[1], second=0, microsecond=0)
+    if job.weekday is not None:
+        slot -= timedelta(days=(slot.weekday() - job.weekday) % 7)
+        return slot if local >= slot else slot - timedelta(days=7)
     return slot if local >= slot else slot - timedelta(days=1)
 
 
