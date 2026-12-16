@@ -1,5 +1,5 @@
 """Caregiver mode: schedules from Indian prescriptions, doses, refills, the care circle and the emergency summary."""
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 import pytest
 from cryptography.fernet import Fernet
@@ -10,6 +10,11 @@ from fhg.api import Settings, create_app
 from fhg.models import FamilyMember, Medication, Relationship
 
 ADMIN = {"X-Admin-Key": "admin-secret"}
+
+def soon():
+    """Tomorrow in India: a day the medicines added during the test (stamped with today's date) are already on."""
+    return datetime.now(care.IST).date() + timedelta(days=1)
+
 
 
 @pytest.mark.parametrize("text,slots,days,food", [
@@ -171,7 +176,7 @@ def test_hourly_job_notifies_the_circle_once(api, monkeypatch):
     api.post(f"/v1/care/{cid}/medications", headers=me, json={"name": "Telma 40", "dosage": "1-0-0"})
     inv = api.post(f"/v1/care/{cid}/invite", headers=me).json()
     api.post(f"/v1/care/join/{inv['token']}", headers=sib, json={"name": "Rahul"})
-    fixed = datetime(2026, 12, 10, 8, 10, tzinfo=care.IST)
+    fixed = datetime.combine(soon(), time(8, 10), tzinfo=care.IST)
 
     class FakeNow(datetime):
         @classmethod
