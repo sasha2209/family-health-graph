@@ -39,7 +39,7 @@ from .insights.lang import TABLES as insight_tables, language as insight_languag
 from . import notices as N
 from .merge import find_match, merge_into
 from .models import CareInfo, Condition, FamilyMember, HealthProfile, Medication, Observation, Relationship, Sex
-from .security import constant_time_equals, hash_token, load_cipher, pseudonym
+from .security import RateLimiter, constant_time_equals, hash_token, load_cipher, pseudonym
 from .sharing import CONSENT_AI_DOCS, CONSENT_LLM, CONSENT_WA_SUMMARIES, CONSENT_RESEARCH, PARTNERS, deidentify, partner_payload, share_scope
 from .scheduler import Job, Scheduler
 from .storage import Store
@@ -94,6 +94,10 @@ class Settings:
     grievance_officer_name: Optional[str] = None
     grievance_officer_email: Optional[str] = None
     grievance_days: int = 30
+    # Per IP address, per hour: new accounts, and sign-in emails (on top of 5 per address). Generous, because a
+    # clinic's waiting room shares one address.
+    limit_accounts_per_hour: int = 120
+    limit_sign_in_emails_per_hour: int = 40
     # The pilot as an ethics-approved study (docs/ETHICS.md): offer it, record informed consent with the approved
     # information sheet's version, and count only participants in the pilot report.
     study: bool = False
@@ -143,6 +147,9 @@ class Settings:
             grievance_officer_name=os.environ.get("FHG_GRIEVANCE_OFFICER_NAME") or None,
             grievance_officer_email=os.environ.get("FHG_GRIEVANCE_OFFICER_EMAIL") or None,
             grievance_days=int(os.environ.get("FHG_GRIEVANCE_DAYS") or cls.grievance_days),
+            limit_accounts_per_hour=int(os.environ.get("FHG_LIMIT_ACCOUNTS_PER_HOUR") or cls.limit_accounts_per_hour),
+            limit_sign_in_emails_per_hour=int(os.environ.get("FHG_LIMIT_SIGN_IN_EMAILS_PER_HOUR")
+                                              or cls.limit_sign_in_emails_per_hour),
             study=os.environ.get("FHG_STUDY", "").lower() in ("1", "on", "true", "yes"),
             study_version=os.environ.get("FHG_STUDY_VERSION") or cls.study_version,
             study_investigator=os.environ.get("FHG_STUDY_INVESTIGATOR") or None,
@@ -676,10 +683,18 @@ def create_app(settings: Optional[Settings] = None,
                             status_code=200 if not problems else 503)
 
     # --- accounts --------------------------------------------------------------
+    account_limit = RateLimiter(settings.limit_accounts_per_hour)
+    email_limit = RateLimiter(settings.limit_sign_in_emails_per_hour)
+
+    def client_ip(request: Request) -> str:
+        return request.client.host if request.client else "?"
+
     @app.post("/v1/users", status_code=201)
-    def create_user(body: Optional[DeviceIn] = None) -> dict:
+    def create_user(request: Request, body: Optional[DeviceIn] = None) -> dict:
         """Anonymous account (try the app without signing in). Add an email or
         Apple/Google sign-in later via /v1/auth/* to secure it."""
+        if not account_limit.allow(client_ip(request)):
+            raise HTTPException(429, "Too many new accounts from this network. Try again in an hour.")
         user_id, token = store.create_user(body.device if body else None)
         return {"user_id": user_id, "token": token,
                 "note": "Store this token securely. Add a sign-in method so the account can be recovered."}
@@ -716,11 +731,13 @@ def create_app(settings: Optional[Settings] = None,
                 "google": bool(settings.google_audiences)}
 
     @app.post("/v1/auth/email/start")
-    def email_start(body: EmailStartIn) -> dict:
+    def email_start(body: EmailStartIn, request: Request) -> dict:
         try:
             email = auth.normalize_email(body.email)
         except auth.AuthError as exc:
             raise HTTPException(exc.status, str(exc)) from exc
+        if not email_limit.allow(client_ip(request)):
+            raise HTTPException(429, "Too many sign-in codes requested from this network. Try again in an hour.")
         key = auth.email_key(settings.auth_secret, email)
         since = datetime.now(timezone.utc) - timedelta(hours=1)
         if store.login_codes_since(key, since) >= auth.MAX_CODES_PER_HOUR:
