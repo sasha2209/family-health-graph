@@ -87,3 +87,29 @@ def pseudonym(secret: str, user_id: str) -> str:
 
 def constant_time_equals(a: str, b: str) -> bool:
     return hmac.compare_digest(a.encode(), b.encode())
+
+
+class RateLimiter:
+    """At most ``limit`` events per key (an IP address) in a sliding ``window`` of seconds, in memory.
+
+    Enough for one server: it stops a script creating accounts or sending sign-in emails in bulk. Limits are
+    generous because a clinic's waiting room shares one Wi-Fi address."""
+
+    def __init__(self, limit: int, window: float = 3600.0) -> None:
+        import threading
+        self.limit, self.window = limit, window
+        self._hits: dict[str, list[float]] = {}
+        self._lock = threading.Lock()
+
+    def allow(self, key: str, now: Optional[float] = None) -> bool:
+        import time
+        now = time.time() if now is None else now
+        with self._lock:
+            if len(self._hits) > 10_000:                      # forget idle keys so memory stays bounded
+                self._hits = {k: v for k, v in self._hits.items() if v and now - v[-1] < self.window}
+            recent = [t for t in self._hits.get(key, []) if now - t < self.window]
+            if len(recent) >= self.limit:
+                self._hits[key] = recent
+                return False
+            self._hits[key] = recent + [now]
+            return True
