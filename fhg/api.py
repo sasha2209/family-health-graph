@@ -20,7 +20,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
-from . import auth, backup as backups, bookings, care, clinic, emergency, i18n, monitoring, pilot, practice, privacy, readiness, study, inbound, partners, push, risk_models, trends
+from . import auth, backup as backups, bookings, care, clinic, emergency, i18n, monitoring, pilot, practice, privacy, readiness, study, weekly, inbound, partners, push, risk_models, trends
 from .connectors import abdm, smart
 from . import partner_oauth as poauth
 from .clinician_report import render_html as clinician_report_html
@@ -41,7 +41,7 @@ from .merge import find_match, merge_into
 from .models import CareInfo, Condition, FamilyMember, HealthProfile, Medication, Observation, Relationship, Sex
 from .security import RateLimiter, constant_time_equals, hash_token, load_cipher, pseudonym
 from .sharing import CONSENT_AI_DOCS, CONSENT_LLM, CONSENT_WA_SUMMARIES, CONSENT_RESEARCH, PARTNERS, deidentify, partner_payload, share_scope
-from .scheduler import Job, Scheduler
+from .scheduler import IST, Job, Scheduler
 from .storage import Store
 from .terminology import CONCEPTS_BY_CATEGORY as _CONCEPTS, OBSERVATION_ALIASES, OBSERVATION_TO_LOINC, category_from_text
 
@@ -97,6 +97,8 @@ class Settings:
     # Per IP address, per hour: new accounts, and sign-in emails (on top of 5 per address). Generous, because a
     # clinic's waiting room shares one address.
     limit_accounts_per_hour: int = 120
+    # Who gets the Monday pilot summary (fhg/weekly.py): counts only, no names.
+    pilot_report_emails: tuple[str, ...] = ()
     limit_sign_in_emails_per_hour: int = 40
     # The pilot as an ethics-approved study (docs/ETHICS.md): offer it, record informed consent with the approved
     # information sheet's version, and count only participants in the pilot report.
@@ -147,6 +149,7 @@ class Settings:
             grievance_officer_name=os.environ.get("FHG_GRIEVANCE_OFFICER_NAME") or None,
             grievance_officer_email=os.environ.get("FHG_GRIEVANCE_OFFICER_EMAIL") or None,
             grievance_days=int(os.environ.get("FHG_GRIEVANCE_DAYS") or cls.grievance_days),
+            pilot_report_emails=_csv("FHG_PILOT_REPORT_EMAILS"),
             limit_accounts_per_hour=int(os.environ.get("FHG_LIMIT_ACCOUNTS_PER_HOUR") or cls.limit_accounts_per_hour),
             limit_sign_in_emails_per_hour=int(os.environ.get("FHG_LIMIT_SIGN_IN_EMAILS_PER_HOUR")
                                               or cls.limit_sign_in_emails_per_hour),
@@ -1867,6 +1870,43 @@ def create_app(settings: Optional[Settings] = None,
             raise HTTPException(403, "Admin key required")
         admin_failures.pop(ip, None)
 
+    def pilot_report() -> dict:
+        r = pilot.report(store, only=set(store.users_with_consent(study.CONSENT_STUDY)) if settings.study else None)
+        r["study"] = {"consent_required": settings.study, "version": settings.study_version,
+                      **store.consent_counts(study.CONSENT_STUDY)}
+        return r
+
+    def weekly_summary(now: Optional[datetime] = None) -> tuple[str, str]:
+        now = now or datetime.now(timezone.utc)
+        since = now - timedelta(days=7)
+        only = set(store.users_with_consent(study.CONSENT_STUDY)) if settings.study else None
+        new = sum(1 for u in store.users_overview() if (only is None or u["id"] in only)
+                  and datetime.fromisoformat(u["created_at"]) >= since)
+        clinics = []
+        for org in store.real_orgs():
+            rows = [r for r, _, _ in org_rows(org["id"])]
+            waiting: dict[str, int] = {}
+            for a in clinic.attention(rows, org_referrals(org["id"]), now):
+                waiting[a["status"]] = waiting.get(a["status"], 0) + 1
+            clinics.append({"name": org["name"], "patients": len(rows), "attention": waiting})
+        return weekly.compose(pilot_report(), new, clinics, store.counts(), readiness.run(settings, store, os.environ),
+                              settings.public_url, now.astimezone(IST))
+
+    def run_weekly() -> dict:
+        """The coordinator's Monday summary (fhg/weekly.py)."""
+        if not settings.pilot_report_emails:
+            return {"skipped": "no FHG_PILOT_REPORT_EMAILS"}
+        subject, body = weekly_summary()
+        for to in settings.pilot_report_emails:
+            email_sender.send(to, subject, body)
+        return {"sent_to": len(settings.pilot_report_emails), "subject": subject}
+
+    @app.get("/admin/weekly-summary", dependencies=[Depends(require_admin)])
+    def admin_weekly_summary() -> dict:
+        """Preview this week's summary email."""
+        subject, body = weekly_summary()
+        return {"subject": subject, "body": body, "recipients": len(settings.pilot_report_emails)}
+
     @app.get("/admin/readiness", dependencies=[Depends(require_admin)])
     def admin_readiness() -> dict:
         """Go-live check: every setting and job a pilot needs, with what to fix (fhg/readiness.py)."""
@@ -1935,9 +1975,7 @@ def create_app(settings: Optional[Settings] = None,
     def admin_pilot_report(format: str = Query("json", pattern="^(json|csv)$")) -> Response:
         """Outcomes across every family in the pilot: onboarding, findings, tests, referrals, caregiving, surveys.
         The CSV is for sharing: counts from 1 to 4 are shown as "<5"."""
-        r = pilot.report(store, only=set(store.users_with_consent(study.CONSENT_STUDY)) if settings.study else None)
-        r["study"] = {"consent_required": settings.study, "version": settings.study_version,
-                      **store.consent_counts(study.CONSENT_STUDY)}
+        r = pilot_report()
         if format == "csv":
             return Response(pilot.to_csv(r), media_type="text/csv; charset=utf-8", headers={
                 "Content-Disposition": f'attachment; filename="pilot-report-{r["generated_at"][:10]}.csv"',
@@ -3193,7 +3231,8 @@ def create_app(settings: Optional[Settings] = None,
         return store.backup(settings.backup_dir, key, settings.backup_keep, backups.s3_uploader_from_env())
 
     jobs = [Job("care", run_care_alerts, hourly=True), Job("reminders", run_reminders, at=(10, 0)),
-            Job("backup", run_backup, at=(2, 30), first_run_now=True), Job("housekeeping", run_housekeeping, at=(3, 15))]
+            Job("backup", run_backup, at=(2, 30), first_run_now=True), Job("housekeeping", run_housekeeping, at=(3, 15)),
+            Job("weekly", run_weekly, at=(9, 0), weekday=0)]
     app.state.scheduler = Scheduler(store, jobs)
     if settings.scheduler:
         app.router.on_startup.append(app.state.scheduler.start)

@@ -555,6 +555,9 @@ class Store:
             self._conn.execute("UPDATE organizations SET practice = 1 WHERE id = ?", (org_id,))
             self._conn.executemany("UPDATE users SET practice = 1 WHERE id = ?", [(u,) for u in user_ids])
 
+    def real_orgs(self) -> list[dict]:
+        return [dict(r) for r in self._query("SELECT * FROM organizations WHERE practice = 0 ORDER BY created_at")]
+
     def practice_orgs(self) -> list[dict]:
         rows = self._query("SELECT o.*, (SELECT COUNT(*) FROM org_patients p WHERE p.org_id = o.id) AS patients, "
                            "(SELECT COUNT(*) FROM org_staff s WHERE s.org_id = o.id) AS staff "

@@ -113,6 +113,9 @@ def run(settings, store, env: Mapping[str, str], now: Optional[datetime] = None,
     add(ops, "Off-site backups", bool(env.get("FHG_BACKUP_S3_BUCKET")), "Backups are also copied off-site.",
         "Backups stay on the server's own disk, so losing the disk loses them too.",
         "Set FHG_BACKUP_S3_BUCKET (and the AWS_* credentials), then do one restore drill.", WARN)
+    add(ops, "Weekly pilot email", bool(getattr(settings, "pilot_report_emails", ())),
+        "The coordinator gets the Monday summary.", "Nobody gets the Monday pilot summary.",
+        "Set FHG_PILOT_REPORT_EMAILS to the coordinator's address (comma-separate several).", WARN)
     add(ops, "Error tracking", bool(settings.sentry_dsn), "Errors are reported to Sentry.",
         "Nobody hears about errors unless they read the logs.", "Set FHG_SENTRY_DSN.", WARN)
     wanted = [x for x in env.get("FHG_OCR_LANGS", "eng+hin").split("+") if x]

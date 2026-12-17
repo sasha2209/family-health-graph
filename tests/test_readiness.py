@@ -40,7 +40,7 @@ def ready_settings(tmp_path, **kw):
         sentry_dsn="https://key@sentry.example/1", grievance_officer_name="Asha Rao",
         grievance_officer_email="privacy@example.org", data_fiduciary="Example Health Pvt Ltd",
         whatsapp_number="+91 80000 00000", whatsapp_access_token="t", whatsapp_phone_number_id="1",
-        whatsapp_app_secret="s", whatsapp_verify_token="v", **kw)
+        whatsapp_app_secret="s", whatsapp_verify_token="v", pilot_report_emails=("coordinator@example.org",), **kw)
 
 
 ENV = {"FHG_EMAIL_BACKEND": "smtp", "FHG_PUSH_BACKEND": "expo", "FHG_BACKUP_S3_BUCKET": "b",
