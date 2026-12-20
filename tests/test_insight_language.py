@@ -24,7 +24,7 @@ def templates() -> set[str]:
     """Every literal passed to tr() or mark() in the rules (both sides of a conditional), plus the names that
     appear inside sentences."""
     out: set[str] = set()
-    for path in (ROOT / "insights" / "rules.py", ROOT / "risk_models.py", ROOT / "notices.py"):
+    for path in (ROOT / "insights" / "rules.py", ROOT / "risk_models.py", ROOT / "notices.py", ROOT / "schedule.py"):
         for node in ast.walk(ast.parse(path.read_text())):
             if isinstance(node, ast.Call) and getattr(node.func, "id", None) in ("tr", "mark") and node.args:
                 arg = node.args[0]

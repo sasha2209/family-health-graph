@@ -41,6 +41,7 @@ EMERGENCY_OPENED = mark("{who}'s emergency summary was just opened from a shared
 FAMILY_CASCADE = mark("Your {who} shared a result that can run in families ({conditions}). Your insights have been "
                       "updated. This may affect what screening or testing is right for you, so consider discussing "
                       "it with your clinician or a genetic counselor.")
+SCHEDULE_DUE = mark("It's time for: {item}. Open the app to book it, or mark it done if you've had it.")
 CHANNELS = {"email": mark("email"), "WhatsApp": mark("WhatsApp")}
 
 # Names that appear inside notices.

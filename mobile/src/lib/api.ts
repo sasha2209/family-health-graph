@@ -4,6 +4,7 @@ import type { Lang } from './translate';
 
 import type {
   AcceptResult,
+  ScheduledCheck,
   Study,
   AppNotification,
   AuthConfig,
@@ -157,6 +158,10 @@ export function createApi(token: string | null) {
     setLanguage: (lang: string) => authed<{ lang: string }>('/v1/profile/language', { method: 'PUT', body: { lang } }),
     care: () => authed<CareSummary[]>('/v1/care'),
     surveys: () => authed<{ id: string; text: string; options: string[] }[]>('/v1/surveys'),
+    schedule: (lang?: string) => authed<ScheduledCheck[]>(`/v1/schedule${lang ? `?lang=${encodeURIComponent(lang)}` : ''}`),
+    scheduleDone: (id: string, body: { done_on?: string; forget?: boolean }, lang?: string) =>
+      authed<ScheduledCheck[]>(`/v1/schedule/${encodeURIComponent(id)}/done${lang ? `?lang=${encodeURIComponent(lang)}` : ''}`,
+        { method: 'PUT', body }),
     study: (lang?: string) => authed<Study>(`/v1/study${lang ? `?lang=${encodeURIComponent(lang)}` : ''}`),
     studyConsent: (version: string) => authed<Study>('/v1/study/consent', { method: 'POST', body: { version, agreed: true } }),
     studyDecline: () => authed<Study>('/v1/study/decline', { method: 'POST' }),

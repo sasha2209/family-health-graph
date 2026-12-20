@@ -384,3 +384,18 @@ export interface Study {
   consented_at: string | null;
   withdrawn_at: string | null;
 }
+
+/** One check in the person's check-up schedule (fhg/schedule.py). Titles come translated from the server. */
+export interface ScheduledCheck {
+  id: string;
+  title: string;
+  because: string;
+  rule_id: string;
+  status: 'overdue' | 'due' | 'needs_birth_date' | 'upcoming' | 'done';
+  due_on: string | null;
+  start_age: number | null;
+  every_months: number | null;
+  last_done: string | null;
+  last_done_how: string | null;
+  tests: string[];
+}

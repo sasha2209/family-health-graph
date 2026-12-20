@@ -36,6 +36,7 @@ function RootStack() {
         <Stack.Screen name="care" options={{ title: t('Caregiver mode') }} />
         <Stack.Screen name="privacy" options={{ title: t('Your privacy') }} />
         <Stack.Screen name="study" options={{ title: t('Pilot study') }} />
+        <Stack.Screen name="schedule" options={{ title: t('Your check-ups') }} />
         <Stack.Screen name="authorize" options={{ title: t('Share your family history'), headerBackVisible: false }} />
       </Stack.Protected>
       <Stack.Protected guard={!token} redirectTo="/">
