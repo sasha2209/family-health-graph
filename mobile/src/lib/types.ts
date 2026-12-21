@@ -336,6 +336,8 @@ export interface CareSummary {
 }
 export interface CareDetail extends Omit<CareSummary, 'refills_due'> {
   member_id: string;
+  /** Monitoring check-ups for their long-term conditions (fhg/schedule.py). */
+  checkups: ScheduledCheck[];
   week: { day: string; taken: number; scheduled: number }[];
   medications: CareMedication[];
   info: CareInfo;

@@ -86,3 +86,61 @@ def test_api_and_daily_reminder(tmp_path):
     assert s["colonoscopy"]["status"] == "due"
     other = {"Authorization": f"Bearer {api.post('/v1/users').json()['token']}"}
     assert api.get("/v1/schedule", headers=other).json() == []           # nothing for someone without such items
+
+
+def test_monitoring_checks_for_a_parent():
+    mother = FamilyMember(relationship=Relationship.MOTHER, conditions=[
+        Condition(name="type 2 diabetes", category="type_2_diabetes"),
+        Condition(name="high BP", category="hypertension")], observations=[
+        Observation(code="hba1c", value=7.4, unit="%", effective_date=date(2026, 11, 1)),
+        Observation(code="creatinine", value=1.0, unit="mg/dL", effective_date=date(2025, 6, 1))])
+    s = {c["id"]: c for c in schedule.build_for_member(mother, {}, TODAY)}
+    assert set(s) == {"hba1c", "kidney", "urine_albumin", "eye", "lipids"}
+    assert (s["hba1c"]["status"], s["hba1c"]["due_on"]) == ("upcoming", "2027-02-01")      # every 3 months
+    assert s["kidney"]["status"] == "overdue" and s["kidney"]["last_done_how"] == "a lab result in their record"
+    assert s["eye"]["status"] == "due"
+    s = {c["id"]: c for c in schedule.build_for_member(
+        mother, {schedule.member_key(mother.id, "eye"): date(2026, 10, 1)}, TODAY)}
+    assert (s["eye"]["status"], s["eye"]["due_on"]) == ("upcoming", "2027-10-01")
+    father = FamilyMember(relationship=Relationship.FATHER, conditions=[Condition(name="asthma")])
+    assert schedule.build_for_member(father, {}, TODAY) == []
+
+
+def test_care_circle_sees_and_marks_a_parents_checkups(tmp_path):
+    api = TestClient(create_app(Settings(db_path=str(tmp_path / "c.db"), encryption_key=Fernet.generate_key().decode(),
+                                         admin_key="k"), push_in_background=False))
+    account = lambda: {"Authorization": f"Bearer {api.post('/v1/users').json()['token']}"}  # noqa: E731
+    me, sib, stranger = account(), account(), account()
+    api.post("/v1/ingest/text", headers=me, json={"text": "My mother has type 2 diabetes."})
+    uid = api.get("/v1/auth/me", headers=me).json()["user_id"]
+    cid = f"{uid}.{api.get('/v1/profile', headers=me).json()['family'][0]['id']}"
+    api.post(f"/v1/care/{cid}/medications", headers=me, json={"name": "Glycomet 500", "dosage": "1-0-1"})
+    inv = api.post(f"/v1/care/{cid}/invite", headers=me).json()
+    api.post(f"/v1/care/join/{inv['token']}", headers=sib, json={"name": "Rahul"})
+
+    checks = {c["id"]: c for c in api.get(f"/v1/care/{cid}", headers=sib).json()["checkups"]}
+    assert checks["hba1c"]["status"] == "due"
+    out = api.put(f"/v1/care/{cid}/checkups/eye/done", headers=sib, json={"done_on": "2026-12-01"}).json()
+    assert next(c for c in out["checkups"] if c["id"] == "eye")["status"] == "upcoming"
+    assert api.put(f"/v1/care/{cid}/checkups/eye/done", headers=stranger, json={}).status_code == 404
+    assert api.put(f"/v1/care/{cid}/checkups/nonsense/done", headers=me, json={}).status_code == 404
+
+    api.post("/admin/tasks/reminders", headers={"X-Admin-Key": "k"})
+    api.post("/admin/tasks/reminders", headers={"X-Admin-Key": "k"})
+    for h in (me, sib):                                                   # the whole circle, once per check
+        notes = [n["message"] for n in api.get("/v1/notifications", headers=h).json() if "check-up is due" in n["message"] and "HbA1c" in n["message"]]
+        assert len(notes) == 1, notes
+    assert not any("Eye check" in n["message"] for n in api.get("/v1/notifications", headers=me).json())
+
+
+def test_checkup_names_follow_the_apps_language(tmp_path):
+    api = TestClient(create_app(Settings(db_path=str(tmp_path / "l.db"), encryption_key=Fernet.generate_key().decode())))
+    h = {"Authorization": f"Bearer {api.post('/v1/users').json()['token']}"}
+    api.post("/v1/ingest/text", headers=h, json={"text": "My mother has type 2 diabetes."})
+    uid = api.get("/v1/auth/me", headers=h).json()["user_id"]
+    cid = f"{uid}.{api.get('/v1/profile', headers=h).json()['family'][0]['id']}"
+    api.post(f"/v1/care/{cid}/medications", headers=h, json={"name": "Glycomet 500", "dosage": "1-0-1"})
+    title = lambda r: next(c["title"] for c in r.json()["checkups"] if c["id"] == "eye")  # noqa: E731
+    assert title(api.get(f"/v1/care/{cid}", headers=h)) == "Eye check for diabetes (retina)"
+    assert title(api.get(f"/v1/care/{cid}", headers=h | {"X-Lang": "mr"})) == "मधुमेहासाठी डोळ्यांची तपासणी (रेटिना)"
+    assert title(api.get(f"/v1/care/{cid}", headers=h | {"X-Lang": "xx"})) == "Eye check for diabetes (retina)"

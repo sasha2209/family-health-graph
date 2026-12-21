@@ -12,6 +12,7 @@ import secrets
 import urllib.parse
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Optional
 
@@ -50,6 +51,10 @@ CONCEPT_CATEGORIES = set(_CONCEPTS)
 PKG_DIR = Path(__file__).parent
 log = logging.getLogger(__name__)
 MAX_INGEST_BYTES = 5 * 1024 * 1024
+
+
+# The language the app is showing, from the X-Lang request header (set per request by middleware).
+REQUEST_LANG: ContextVar[Optional[str]] = ContextVar("request_lang", default=None)
 
 
 @dataclass
@@ -558,7 +563,13 @@ def create_app(settings: Optional[Settings] = None,
                                              background=webhooks_in_background)
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
-        response = await call_next(request)
+        # The app's current language (X-Lang), for text the server writes into a response, such as check-up names.
+        lang = (request.headers.get("x-lang") or "").lower()
+        token = REQUEST_LANG.set(lang if lang == "en" or lang in insight_tables else None)
+        try:
+            response = await call_next(request)
+        finally:
+            REQUEST_LANG.reset(token)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
@@ -576,7 +587,7 @@ def create_app(settings: Optional[Settings] = None,
 
     if settings.cors_origins:
         app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_origins),
-                           allow_methods=["*"], allow_headers=["Authorization", "Content-Type"])
+                           allow_methods=["*"], allow_headers=["Authorization", "Content-Type", "X-Lang"])
     valid_scopes = {CONSENT_LLM, CONSENT_AI_DOCS, CONSENT_WA_SUMMARIES, CONSENT_RESEARCH} | {share_scope(p) for p in PARTNERS}
 
     def optional_session(authorization: Optional[str] = Header(None)) -> Optional[dict]:
@@ -2362,6 +2373,28 @@ def create_app(settings: Optional[Settings] = None,
                     notifier.notify(uid, "reminder", N.say(lang, N.SCHEDULE_DUE, item=c["title"]))
                     store.record_nudge(uid, key, now.isoformat())
                     sent += 1
+            # Parents' monitoring check-ups, to everyone in the care circle, once per due check.
+            marked = store.screenings_done(uid)
+            for m in profile.family:
+                if not (m.medications or m.care):
+                    continue
+                checks = schedule.build_for_member(m, marked, now.date())
+                due = [c for c in checks if c["status"] in ("due", "overdue")
+                       and f"care-check:{m.id}:{c['id']}:{c['last_done'] or 'first'}" not in sent_keys]
+                if not due:
+                    continue
+                readers = {r: store.user_lang(r) for r in {uid, *(c["user_id"] for c in store.caregivers(uid, m.id))}}
+                titles = {}
+                for rl in set(readers.values()):
+                    with insight_language(rl):
+                        titles[rl] = {x["id"]: x["title"] for x in schedule.build_for_member(m, marked, now.date())}
+                for c in due:
+                    key = f"care-check:{m.id}:{c['id']}:{c['last_done'] or 'first'}"
+                    for reader, rl in readers.items():
+                        notifier.notify(reader, "care", N.say(rl, N.CARE_CHECKUP_DUE, who=care_name_in(m, rl),
+                                                              item=titles[rl][c["id"]]), url=f"/care?id={uid}.{m.id}")
+                    store.record_nudge(uid, key, now.isoformat())
+                    sent += 1
         return {"sent": sent}
 
     # --- the check-up schedule (fhg/schedule.py) ------------------------------------------
@@ -2958,6 +2991,11 @@ def create_app(settings: Optional[Settings] = None,
         return {"phone": "•••• " + row["phone"][-4:], "lang": row["lang"], "status": row["status"],
                 "updated_at": row["updated_at"]}
 
+    def member_checkups(owner_id: str, m: FamilyMember, reader_id: str) -> list[dict]:
+        """Monitoring checks for a cared-for relative's conditions (fhg/schedule.py), in the reader's language."""
+        with insight_language(REQUEST_LANG.get() or store.user_lang(reader_id)):
+            return schedule.build_for_member(m, store.screenings_done(owner_id))
+
     def care_out(owner_id: str, member_id: str, role: str, user_id: str) -> dict:
         m = care_member(owner_id, member_id)
         today = datetime.now(care.IST).date()
@@ -2982,6 +3020,7 @@ def create_app(settings: Optional[Settings] = None,
                 "relationship_code": m.relationship.value, "has_name": bool(m.name),
                 "member_id": member_id, "today": care.doses_for_day(m, today, log), "week": week,
                 "medications": meds, "info": (m.care or CareInfo()).model_dump(),
+                "checkups": member_checkups(owner_id, m, user_id),
                 "caregivers": store.caregivers(owner_id, member_id) if role == "owner" else [],
                 "emergency_links": store.emergency_links(owner_id, member_id),
                 "whatsapp": care_wa_out(store.care_whatsapp(owner_id, member_id))}
@@ -3121,6 +3160,21 @@ def create_app(settings: Optional[Settings] = None,
             raise HTTPException(404, "Not in the care circle")
         store.audit(owner_id, user_id if role == "caregiver" else "user", "care.left", {"member_id": member_id})
         return Response(status_code=204)
+
+    @app.put("/v1/care/{care_id}/checkups/{check_id}/done")
+    def care_checkup_done(care_id: str, check_id: str, body: ScreeningDoneIn, user_id: str = Depends(current_user)) -> dict:
+        """Record when a relative's check-up was done (owner or caregiver)."""
+        owner_id, member_id, role = care_target(user_id, care_id)
+        if check_id not in schedule.MONITORING_BY_ID:
+            raise HTTPException(404, "No such check")
+        done_on = body.done_on or date.today()
+        if done_on > date.today():
+            raise HTTPException(422, "That date is in the future")
+        store.set_screening_done(owner_id, schedule.member_key(member_id, check_id),
+                                 None if body.forget else done_on.isoformat())
+        store.audit(owner_id, user_id if role == "caregiver" else "user", "care.checkup_done",
+                    {"member_id": member_id, "check": check_id})
+        return care_out(owner_id, member_id, role, user_id)
 
     @app.get("/v1/care/{care_id}/summary", response_class=HTMLResponse)
     def care_summary(care_id: str, user_id: str = Depends(current_user)) -> HTMLResponse:

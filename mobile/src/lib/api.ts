@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 
-import type { Lang } from './translate';
+import { getRequestLang, type Lang } from './translate';
 
 import type {
   AcceptResult,
@@ -83,6 +83,7 @@ async function request<T>(path: string, { method = 'GET', body, token }: Options
       method,
       headers: {
         'Content-Type': 'application/json',
+        'X-Lang': getRequestLang(),
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -191,6 +192,9 @@ export function createApi(token: string | null) {
         { method: 'POST', body: { hours } }),
     careWhatsAppOn: (id: string, body: { phone: string; lang: Lang; agreed: boolean }) =>
       authed<CareDetail>(`/v1/care/${encodeURIComponent(id)}/whatsapp`, { method: 'PUT', body }),
+    careCheckupDone: (id: string, check: string, body: { done_on?: string; forget?: boolean }) =>
+      authed<CareDetail>(`/v1/care/${encodeURIComponent(id)}/checkups/${encodeURIComponent(check)}/done`,
+        { method: 'PUT', body }),
     careWhatsAppOff: (id: string) => authed<CareDetail>(`/v1/care/${encodeURIComponent(id)}/whatsapp`, { method: 'DELETE' }),
     careRevokeLink: (id: string, linkId: string) =>
       authed<void>(`/v1/care/${encodeURIComponent(id)}/emergency-links/${encodeURIComponent(linkId)}`, { method: 'DELETE' }),
