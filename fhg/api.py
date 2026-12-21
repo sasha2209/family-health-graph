@@ -20,7 +20,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
-from . import auth, backup as backups, bookings, care, clinic, emergency, i18n, monitoring, pilot, practice, privacy, readiness, study, weekly, inbound, partners, push, risk_models, trends
+from . import auth, backup as backups, bookings, care, clinic, emergency, i18n, monitoring, pilot, practice, privacy, readiness, schedule, study, weekly, inbound, partners, push, risk_models, trends
 from .connectors import abdm, smart
 from . import partner_oauth as poauth
 from .clinician_report import render_html as clinician_report_html
@@ -287,6 +287,11 @@ class SmartStartIn(BaseModel):
 class StudyConsentIn(BaseModel):
     version: str = Field(description="The information sheet version the person read (from GET /v1/study)")
     agreed: bool = Field(description="They ticked every consent statement")
+
+
+class ScreeningDoneIn(BaseModel):
+    done_on: Optional[date] = Field(None, description="When it was done; default today")
+    forget: bool = Field(False, description="Remove your own entry (lab results and bookings still count)")
 
 
 class ConsentIn(BaseModel):
@@ -2341,11 +2346,50 @@ def create_app(settings: Optional[Settings] = None,
             lang = store.user_lang(uid)
             with insight_language(lang):
                 report = generate_insights(effective_profile(store, uid))
-            for key, kind, message in bookings.due_reminders(now, report.insights, mine, store.nudges(uid), lang):
+            nudges = store.nudges(uid)
+            for key, kind, message in bookings.due_reminders(now, report.insights, mine, nudges, lang):
                 notifier.notify(uid, kind, message)
                 store.record_nudge(uid, key, now.isoformat())
                 sent += 1
+            # Check-ups that have come due: once per due check (a repeat, or a start age reached).
+            sent_keys = {n["key"] for n in nudges}
+            profile = effective_profile(store, uid)
+            with insight_language(lang):
+                items = schedule.build(profile, report.insights, mine, store.screenings_done(uid), now.date())
+            for c in schedule.reminders_due(items, now.date()):
+                key = f"schedule:{c['id']}:{c['last_done'] or 'first'}"
+                if key not in sent_keys:
+                    notifier.notify(uid, "reminder", N.say(lang, N.SCHEDULE_DUE, item=c["title"]))
+                    store.record_nudge(uid, key, now.isoformat())
+                    sent += 1
         return {"sent": sent}
+
+    # --- the check-up schedule (fhg/schedule.py) ------------------------------------------
+    def my_schedule(user_id: str, lang: str) -> list[dict]:
+        profile = effective_profile(store, user_id)
+        with insight_language(lang):
+            report = generate_insights(profile)
+            return schedule.build(profile, report.insights, store.bookings_for_user(user_id),
+                                  store.screenings_done(user_id))
+
+    @app.get("/v1/schedule")
+    def get_schedule(lang: Optional[str] = Query(None, pattern="^[a-z]{2}$"),
+                     user_id: str = Depends(current_user)) -> list[dict]:
+        """The checks your action items call for, each with a due date: from your age, your last lab result, a
+        completed booking, or when you said you had it done."""
+        return my_schedule(user_id, person_lang(user_id, lang))
+
+    @app.put("/v1/schedule/{check_id}/done")
+    def schedule_done(check_id: str, body: ScreeningDoneIn, lang: Optional[str] = Query(None, pattern="^[a-z]{2}$"),
+                      user_id: str = Depends(current_user)) -> list[dict]:
+        if check_id not in schedule.BY_ID:
+            raise HTTPException(404, "No such check")
+        done_on = body.done_on or date.today()
+        if done_on > date.today():
+            raise HTTPException(422, "That date is in the future")
+        store.set_screening_done(user_id, check_id, None if body.forget else done_on.isoformat())
+        store.audit(user_id, "user", "schedule.done", {"check": check_id})
+        return my_schedule(user_id, person_lang(user_id, lang))
 
     @app.get("/v1/referrals")
     def my_referrals(user_id: str = Depends(current_user)) -> list[dict]:

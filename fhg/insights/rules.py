@@ -162,6 +162,29 @@ def hereditary_breast_ovarian(p: HealthProfile) -> Optional[Insight]:
 LYNCH_CANCERS = {"colorectal_cancer", "endometrial_cancer", "ovarian_cancer", "stomach_cancer"}
 
 
+def colorectal_screening_start(p: HealthProfile) -> Optional[int]:
+    """Age to start colonoscopy because a parent, sibling or child had colorectal cancer: 40, or 10 years before the
+    youngest affected relative's diagnosis when the pattern is higher-risk. None without such a relative."""
+    fdr = p.affected({"colorectal_cancer"}, max_degree=1)
+    if not fdr:
+        return None
+    ages = [c.onset_age for _, c in fdr if c.onset_age is not None]
+    higher = len({m.id for m, _ in fdr}) >= 2 or any(a < 60 for a in ages)
+    return min(40, min(ages) - 10) if ages and higher else 40
+
+
+def prostate_screening_start(p: HealthProfile) -> Optional[int]:
+    """Age to discuss PSA screening because of prostate cancer in a father, brother or son (ACS). None if not."""
+    if p.sex is not None and p.sex.value == "female":
+        return None
+    fdr = p.affected({"prostate_cancer"}, max_degree=1)
+    early = [c for _, c in fdr if c.onset_age is not None and c.onset_age < 65]
+    multiple = len({m.id for m, _ in fdr}) >= 2
+    if not early and not multiple:
+        return None
+    return 40 if (multiple and early) else 45
+
+
 def colorectal_family_history(p: HealthProfile) -> Optional[Insight]:
     fdr = p.affected({"colorectal_cancer"}, max_degree=1)
     known_lynch = p.affected({"lynch_syndrome"}, max_degree=3)
@@ -182,9 +205,7 @@ def colorectal_family_history(p: HealthProfile) -> Optional[Insight]:
     if fdr:
         ages = [c.onset_age for _, c in fdr if c.onset_age is not None]
         higher = len({m.id for m, _ in fdr}) >= 2 or any(a < 60 for a in ages)
-        start = 40
-        if ages and higher:
-            start = min(40, min(ages) - 10)
+        start = colorectal_screening_start(p)
         parts.append(tr("a parent, sibling or child has had colorectal cancer"))
         if higher:
             recs.append(tr(
@@ -461,11 +482,9 @@ def prostate_family_history(p: HealthProfile) -> Optional[Insight]:
     fdr = p.affected({"prostate_cancer"}, max_degree=1)
     if not fdr:
         return None
-    early = [(m, c) for m, c in fdr if c.onset_age is not None and c.onset_age < 65]
-    multiple = len({m.id for m, _ in fdr}) >= 2
-    if not early and not multiple:
+    start = prostate_screening_start(p)
+    if start is None:
         return None
-    start = 40 if (multiple and early) else 45
     return Insight(
         rule_id="prostate_family_history",
         category="hereditary_cancer",

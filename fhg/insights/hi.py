@@ -306,4 +306,16 @@ HI: dict[str, str] = {
         "कुछ छूटी हुई बातें आपकी सलाह बदल सकती हैं। परिवार के मिलने-जुलने पर पूछना अच्छा रहता है; रिश्तेदारों को उनका "
         "इतिहास जोड़ने के लिए बुलाया भी जा सकता है।",
     "Fill in what you can; your insights update automatically.": "जो पता है वह भरें; आपकी सलाह अपने आप अपडेट हो जाएगी।",
+
+    # --- check-up schedule (fhg/schedule.py) ---
+    "Colonoscopy": "कोलोनोस्कोपी",
+    "Talk to a doctor about a PSA test": "PSA टेस्ट के बारे में डॉक्टर से बात करें",
+    "Lipid profile (cholesterol)": "लिपिड प्रोफ़ाइल (कोलेस्ट्रॉल)",
+    "Lipoprotein(a), once in a lifetime": "लिपोप्रोटीन(a), जीवन में एक बार",
+    "HbA1c or fasting blood sugar": "HbA1c या खाली पेट शुगर",
+    "Blood pressure recheck": "BP दोबारा जँचवाएँ",
+    "Genetic counseling": "जेनेटिक काउंसलिंग",
+    "a lab result in your record": "आपके रिकॉर्ड में लैब का नतीजा",
+    "a completed test booking": "पूरी हुई टेस्ट बुकिंग",
+    "you marked it done": "आपने इसे पूरा बताया",
 }

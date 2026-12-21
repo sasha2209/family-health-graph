@@ -74,4 +74,7 @@ NOTICES_MR: dict[str, str] = {
     "aunt": "मावशी/आत्या", "uncle": "काका/मामा", "niece": "पुतणी/भाची", "nephew": "पुतण्या/भाचा",
     "half sister": "सावत्र बहीण", "half brother": "सावत्र भाऊ", "maternal cousin": "मामे/मावस भावंड",
     "paternal cousin": "चुलत/आतेभावंड", "cousin": "चुलत/मामे भावंड", "relative": "नातेवाईक", "other": "नातेवाईक",
+
+    # --- check-up schedule ---
+    "It's time for: {item}. Open the app to book it, or mark it done if you've had it.": "याची वेळ झाली आहे: {item}. बुक करण्यासाठी अ‍ॅप उघडा, किंवा झाले असल्यास तसे नोंदवा.",
 }

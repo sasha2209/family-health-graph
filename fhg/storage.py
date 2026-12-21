@@ -337,6 +337,14 @@ CREATE TABLE IF NOT EXISTS care_whatsapp (
     PRIMARY KEY (owner_id, member_id)
 );
 CREATE INDEX IF NOT EXISTS idx_care_whatsapp_key ON care_whatsapp(phone_key);
+-- "I had it done": the person's own record of a check-up (fhg/schedule.py).
+CREATE TABLE IF NOT EXISTS screenings_done (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    check_id TEXT NOT NULL,
+    done_on TEXT NOT NULL,
+    recorded_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, check_id)
+);
 CREATE TABLE IF NOT EXISTS nudges (
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     key TEXT NOT NULL,
@@ -1064,6 +1072,21 @@ class Store:
                 return None
             self._conn.execute("UPDATE emergency_links SET views = views + 1 WHERE token_hash = ?", (token_hash,))
         return dict(rows[0])
+
+    def screenings_done(self, user_id: str) -> dict:
+        from datetime import date
+        return {r["check_id"]: date.fromisoformat(r["done_on"]) for r in self._query(
+            "SELECT check_id, done_on FROM screenings_done WHERE user_id = ?", (user_id,))}
+
+    def set_screening_done(self, user_id: str, check_id: str, done_on: Optional[str]) -> None:
+        """Record when a check was last done; None forgets the person's own entry."""
+        with self._lock, self._conn:
+            if done_on is None:
+                self._conn.execute("DELETE FROM screenings_done WHERE user_id = ? AND check_id = ?", (user_id, check_id))
+            else:
+                self._conn.execute("INSERT INTO screenings_done (user_id, check_id, done_on, recorded_at) VALUES "
+                                   "(?, ?, ?, ?) ON CONFLICT(user_id, check_id) DO UPDATE SET done_on = excluded.done_on, "
+                                   "recorded_at = excluded.recorded_at", (user_id, check_id, done_on, _now()))
 
     def nudges(self, user_id: str) -> list[dict]:
         return [dict(r) for r in self._query("SELECT key, sent_at FROM nudges WHERE user_id = ?", (user_id,))]

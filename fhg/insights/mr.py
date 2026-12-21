@@ -306,4 +306,16 @@ MR: dict[str, str] = {
         "राहून गेलेल्या काही गोष्टींमुळे तुमचे सल्ले बदलू शकतात. कुटुंब एकत्र जमते तेव्हा विचारणे चांगले; नातेवाइकांना "
         "त्यांचा इतिहास जोडण्यासाठी आमंत्रितही करता येते.",
     "Fill in what you can; your insights update automatically.": "जे माहीत आहे ते भरा; तुमचे सल्ले आपोआप अपडेट होतील.",
+
+    # --- check-up schedule (fhg/schedule.py) ---
+    "Colonoscopy": "कोलोनोस्कोपी",
+    "Talk to a doctor about a PSA test": "PSA चाचणीबद्दल डॉक्टरांशी बोला",
+    "Lipid profile (cholesterol)": "लिपिड प्रोफाइल (कोलेस्टेरॉल)",
+    "Lipoprotein(a), once in a lifetime": "लिपोप्रोटीन(a), आयुष्यात एकदा",
+    "HbA1c or fasting blood sugar": "HbA1c किंवा उपाशीपोटी साखर",
+    "Blood pressure recheck": "BP पुन्हा तपासा",
+    "Genetic counseling": "जेनेटिक काउन्सेलिंग",
+    "a lab result in your record": "तुमच्या नोंदीतील लॅब निकाल",
+    "a completed test booking": "पूर्ण झालेले चाचणी बुकिंग",
+    "you marked it done": "तुम्ही ते झाले म्हणून नोंदवले",
 }
