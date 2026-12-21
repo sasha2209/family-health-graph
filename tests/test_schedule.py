@@ -144,3 +144,37 @@ def test_checkup_names_follow_the_apps_language(tmp_path):
     assert title(api.get(f"/v1/care/{cid}", headers=h)) == "Eye check for diabetes (retina)"
     assert title(api.get(f"/v1/care/{cid}", headers=h | {"X-Lang": "mr"})) == "मधुमेहासाठी डोळ्यांची तपासणी (रेटिना)"
     assert title(api.get(f"/v1/care/{cid}", headers=h | {"X-Lang": "xx"})) == "Eye check for diabetes (retina)"
+
+
+def test_clinic_recall_list_and_doctor_summary(tmp_path):
+    api = TestClient(create_app(Settings(db_path=str(tmp_path / "r.db"), encryption_key=Fernet.generate_key().decode())))
+    account = lambda: {"Authorization": f"Bearer {api.post('/v1/users').json()['token']}"}  # noqa: E731
+    lead, other_clinic = account(), account()
+    org = api.post("/v1/orgs", headers=lead, json={"name": "Kothrud Family Clinic"}).json()
+    for name, text in (("Ravi Patil", "My father had colon cancer at 48."), ("Asha Rao", "My mother has asthma.")):
+        h = account()
+        api.put("/v1/profile/demographics", headers=h, json={"birth_date": "1975-01-01", "sex": "male"})
+        api.post("/v1/ingest/text", headers=h, json={"text": text})
+        api.post("/v1/clinics", headers=h, json={"code": org["patient_code"], "display_name": name})
+
+    recall = api.get(f"/v1/orgs/{org['id']}/recall", headers=lead).json()
+    assert {(r["display_name"], r["check"]) for r in recall} >= {("Ravi Patil", "colonoscopy")}
+    assert not any(r["display_name"] == "Asha Rao" for r in recall)          # nothing due for her
+    csv = api.get(f"/v1/orgs/{org['id']}/recall?format=csv", headers=lead)
+    assert csv.headers["content-type"].startswith("text/csv") and "Ravi Patil,Colonoscopy,Due" in csv.text
+    assert "colon cancer" not in csv.text                                    # name, check and date only
+    assert api.get(f"/v1/orgs/{org['id']}/recall", headers=other_clinic).status_code == 404
+
+    ref = next(r["patient_ref"] for r in recall if r["display_name"] == "Ravi Patil")
+    html = api.get(f"/v1/orgs/{org['id']}/patients/{ref}/report", headers=lead).text
+    assert "Check-up schedule" in html and "Colonoscopy" in html and "Due now" in html
+
+
+def test_a_completed_clinic_referral_counts_as_done():
+    p = profile()
+    referrals = [{"rule_id": "lynch_criteria", "status": "completed", "updated_at": "2026-10-05T09:00:00+00:00"},
+                 {"rule_id": "colorectal_family_history", "status": "scheduled", "updated_at": "2026-12-01T09:00:00+00:00"}]
+    s = {c["id"]: c for c in schedule.build(p, generate_insights(p).insights, [], {}, TODAY, referrals=referrals)}
+    assert s["genetic_counseling"]["status"] == "done"
+    assert s["genetic_counseling"]["last_done_how"] == "your clinic completed the referral"
+    assert s["colonoscopy"]["last_done"] is None                           # scheduled isn't done

@@ -1634,7 +1634,9 @@ def create_app(settings: Optional[Settings] = None,
                          user_id: str = Depends(current_user)) -> HTMLResponse:
         """Print-ready summary for the patient to give their clinician (the app makes it a PDF)."""
         profile = effective_profile(store, user_id) if include_shared else store.get_profile(user_id)
-        html = clinician_report_html(profile, generate_insights(profile), shared_included=include_shared)
+        report = generate_insights(profile)
+        html = clinician_report_html(profile, report, shared_included=include_shared,
+                                     checkups=checkups_for(user_id, profile, report))
         store.audit(user_id, "user", "report.clinician", {"include_shared": include_shared})
         return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
@@ -1830,7 +1832,8 @@ def create_app(settings: Optional[Settings] = None,
         r = partner_referral_or_404(partner, referral_id)
         profile = effective_profile(store, r["user_id"])
         store.audit(r["user_id"], f"partner:{partner['id']}", "partner.viewed_summary", {"partner": partner["name"]})
-        return HTMLResponse(clinician_report_html(profile, generate_insights(profile)),
+        report = generate_insights(profile)
+        return HTMLResponse(clinician_report_html(profile, report, checkups=checkups_for(r["user_id"], profile, report)),
                             headers={"Cache-Control": "no-store"})
 
     @app.post("/v1/partner/referrals/{referral_id}/status")
@@ -2366,7 +2369,8 @@ def create_app(settings: Optional[Settings] = None,
             sent_keys = {n["key"] for n in nudges}
             profile = effective_profile(store, uid)
             with insight_language(lang):
-                items = schedule.build(profile, report.insights, mine, store.screenings_done(uid), now.date())
+                items = schedule.build(profile, report.insights, mine, store.screenings_done(uid), now.date(),
+                                       referrals=store.referrals_for_patient(uid))
             for c in schedule.reminders_due(items, now.date()):
                 key = f"schedule:{c['id']}:{c['last_done'] or 'first'}"
                 if key not in sent_keys:
@@ -2403,7 +2407,7 @@ def create_app(settings: Optional[Settings] = None,
         with insight_language(lang):
             report = generate_insights(profile)
             return schedule.build(profile, report.insights, store.bookings_for_user(user_id),
-                                  store.screenings_done(user_id))
+                                  store.screenings_done(user_id), referrals=store.referrals_for_patient(user_id))
 
     @app.get("/v1/schedule")
     def get_schedule(lang: Optional[str] = Query(None, pattern="^[a-z]{2}$"),
@@ -2430,13 +2434,49 @@ def create_app(settings: Optional[Settings] = None,
         return [r | {"program": clinic.PROGRAMS.get(r["rule_id"], r["rule_id"])}
                 for r in store.referrals_for_patient(user_id)]
 
+    def checkups_for(user_id: str, profile: HealthProfile, report) -> list[dict]:
+        """The patient's check-up schedule, in English (it goes to clinicians)."""
+        return schedule.build(profile, report.insights, store.bookings_for_user(user_id), store.screenings_done(user_id),
+                              referrals=store.referrals_for_patient(user_id))
+
+    @app.get("/v1/orgs/{org_id}/recall")
+    def org_recall(org_id: str, format: str = Query("json", pattern="^(json|csv)$"),
+                   user_id: str = Depends(current_user)) -> Response:
+        """Recall list: connected patients who are due or overdue for a check-up their history calls for, most
+        overdue first. CSV for the clinic's reminder calls or SMS: name, check and date, nothing else."""
+        org = staff_org(org_id, user_id)
+        out = []
+        for row, p, profile in org_rows(org_id):
+            report = generate_insights(profile)
+            for c in checkups_for(p["user_id"], profile, report):
+                if c["status"] in ("due", "overdue"):
+                    out.append({"patient_ref": row["patient_ref"], "display_name": row["display_name"],
+                                "check": c["id"], "title": c["title"], "status": c["status"], "due_on": c["due_on"],
+                                "because": c["because"], "last_done": c["last_done"]})
+            store.audit(p["user_id"], f"org:{org_id}", "clinic.viewed_recall", {"org": org["name"]})
+        out.sort(key=lambda x: (x["status"] != "overdue", x["due_on"] or "", x["display_name"].lower()))
+        if format == "csv":
+            import csv
+            import io
+            buf = io.StringIO()
+            w = csv.writer(buf)
+            w.writerow(["Patient", "Check", "Status", "Due", "Last done"])
+            for x in out:
+                w.writerow([x["display_name"], x["title"], "Overdue" if x["status"] == "overdue" else "Due",
+                            x["due_on"], x["last_done"] or ""])
+            return Response(buf.getvalue(), media_type="text/csv; charset=utf-8", headers={
+                "Content-Disposition": f'attachment; filename="recall-{date.today().isoformat()}.csv"',
+                "Cache-Control": "no-store"})
+        return JSONResponse(out, headers={"Cache-Control": "no-store"})
+
     @app.get("/v1/orgs/{org_id}/patients/{patient_ref}/report", response_class=HTMLResponse)
     def org_patient_report(org_id: str, patient_ref: str, user_id: str = Depends(current_user)) -> HTMLResponse:
         org = staff_org(org_id, user_id)
         for row, p, profile in org_rows(org_id):
             if hmac.compare_digest(row["patient_ref"], patient_ref):
                 store.audit(p["user_id"], f"org:{org_id}", "clinic.viewed_report", {"org": org["name"]})
-                html = clinician_report_html(profile, generate_insights(profile))
+                report = generate_insights(profile)
+                html = clinician_report_html(profile, report, checkups=checkups_for(p["user_id"], profile, report))
                 return HTMLResponse(html, headers={"Cache-Control": "no-store"})
         raise HTTPException(404, "No such patient")
 

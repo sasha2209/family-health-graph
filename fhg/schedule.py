@@ -51,7 +51,7 @@ BY_ID = {c.id: c for c in CHECKS}
 
 STATUS_ORDER = {"overdue": 0, "due": 1, "needs_birth_date": 2, "upcoming": 3, "done": 4}
 HOW = {"result": mark("a lab result in your record"), "booking": mark("a completed test booking"),
-       "you": mark("you marked it done")}
+       "you": mark("you marked it done"), "clinic": mark("your clinic completed the referral")}
 
 
 def _add_months(d: date, months: int) -> date:
@@ -73,9 +73,12 @@ def _interval(check: Check, p: HealthProfile) -> Optional[int]:
     return check.every_months
 
 
-def last_done(check: Check, p: HealthProfile, bookings: Iterable[dict], marked: dict[str, date]
-              ) -> tuple[Optional[date], Optional[str]]:
+def last_done(check: Check, p: HealthProfile, bookings: Iterable[dict], marked: dict[str, date],
+              referrals: Iterable[dict] = ()) -> tuple[Optional[date], Optional[str]]:
     candidates: list[tuple[date, str]] = []
+    for r in referrals:                       # a clinic referral for the same action item, marked completed
+        if r["status"] == "completed" and r["rule_id"] in check.rules:
+            candidates.append((date.fromisoformat(r["updated_at"][:10]), "clinic"))
     for o in p.observations:
         if o.code in check.observations and o.effective_date:
             candidates.append((o.effective_date, "result"))
@@ -88,10 +91,10 @@ def last_done(check: Check, p: HealthProfile, bookings: Iterable[dict], marked: 
 
 
 def build(p: HealthProfile, insights: list[Insight], bookings: Iterable[dict], marked: dict[str, date],
-          today: Optional[date] = None) -> list[dict]:
+          today: Optional[date] = None, referrals: Iterable[dict] = ()) -> list[dict]:
     """The person's checks, most urgent first."""
     today = today or date.today()
-    bookings = list(bookings)
+    bookings, referrals = list(bookings), list(referrals)
     found = {i.rule_id: i for i in insights}
     out = []
     for check in CHECKS:
@@ -100,7 +103,7 @@ def build(p: HealthProfile, insights: list[Insight], bookings: Iterable[dict], m
             continue
         start = {"colonoscopy": colorectal_screening_start, "psa": prostate_screening_start}.get(check.id)
         start_age = start(p) if start else None
-        done_on, how = last_done(check, p, bookings, marked)
+        done_on, how = last_done(check, p, bookings, marked, referrals)
         every = _interval(check, p)
         due: Optional[date]
         if done_on and every is None:

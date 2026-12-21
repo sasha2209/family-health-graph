@@ -326,4 +326,7 @@ MR: dict[str, str] = {
     "Eye check for diabetes (retina)": "मधुमेहासाठी डोळ्यांची तपासणी (रेटिना)",
     "a lab result in their record": "त्यांच्या नोंदीतील लॅब निकाल",
     "marked done in the app": "अ‍ॅपमध्ये झाले म्हणून नोंदवले",
+
+    # --- check-up schedule: clinic referrals ---
+    "your clinic completed the referral": "तुमच्या क्लिनिकने रेफरल पूर्ण केले",
 }

@@ -326,4 +326,7 @@ HI: dict[str, str] = {
     "Eye check for diabetes (retina)": "डायबिटीज़ के लिए आँखों की जाँच (रेटिना)",
     "a lab result in their record": "उनके रिकॉर्ड में लैब का नतीजा",
     "marked done in the app": "ऐप में पूरा बताया गया",
+
+    # --- check-up schedule: clinic referrals ---
+    "your clinic completed the referral": "आपके क्लिनिक ने रेफ़रल पूरा किया",
 }
