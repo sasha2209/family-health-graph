@@ -178,3 +178,32 @@ def test_a_completed_clinic_referral_counts_as_done():
     assert s["genetic_counseling"]["status"] == "done"
     assert s["genetic_counseling"]["last_done_how"] == "your clinic completed the referral"
     assert s["colonoscopy"]["last_done"] is None                           # scheduled isn't done
+
+
+def test_clinic_reminds_patients_from_the_recall_list(tmp_path):
+    api = TestClient(create_app(Settings(db_path=str(tmp_path / "m.db"), encryption_key=Fernet.generate_key().decode()),
+                                push_in_background=False))
+    account = lambda: {"Authorization": f"Bearer {api.post('/v1/users').json()['token']}"}  # noqa: E731
+    lead, patient, other = account(), account(), account()
+    org = api.post("/v1/orgs", headers=lead, json={"name": "Kothrud Family Clinic"}).json()
+    api.put("/v1/profile/language", headers=patient, json={"lang": "mr"})
+    api.put("/v1/profile/demographics", headers=patient, json={"birth_date": "1975-01-01", "sex": "male"})
+    api.post("/v1/ingest/text", headers=patient, json={"text": "My father had colon cancer at 48."})
+    api.post("/v1/clinics", headers=patient, json={"code": org["patient_code"], "display_name": "Ravi Patil"})
+    row = next(r for r in api.get(f"/v1/orgs/{org['id']}/recall", headers=lead).json() if r["check"] == "colonoscopy")
+    assert row["last_reminded"] is None
+    item = {"patient_ref": row["patient_ref"], "check": "colonoscopy"}
+
+    out = api.post(f"/v1/orgs/{org['id']}/recall/remind", headers=lead,
+                   json={"items": [item, {"patient_ref": row["patient_ref"], "check": "psa"},
+                                   {"patient_ref": "nobody", "check": "colonoscopy"}]}).json()
+    assert out["sent"] == 1 and {s["reason"] for s in out["skipped"]} == {"not_due", "not_connected"}
+    note = api.get("/v1/notifications", headers=patient).json()[0]["message"]
+    assert note.startswith("Kothrud Family Clinic आठवण करून देत आहे: कोलोनोस्कोपी")      # in the patient's language
+    # Not again within 14 days; the recall list shows when.
+    again = api.post(f"/v1/orgs/{org['id']}/recall/remind", headers=lead, json={"items": [item]}).json()
+    assert again["sent"] == 0 and again["skipped"][0]["reason"] == "reminded_recently"
+    assert next(r for r in api.get(f"/v1/orgs/{org['id']}/recall", headers=lead).json()
+                if r["check"] == "colonoscopy")["last_reminded"]
+    assert api.post(f"/v1/orgs/{org['id']}/recall/remind", headers=other, json={"items": [item]}).status_code == 404
+    assert any(e["action"] == "clinic.sent_reminder" for e in api.get("/v1/audit", headers=patient).json())
