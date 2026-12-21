@@ -205,8 +205,26 @@ def pedigree_svg(profile: HealthProfile) -> str:
 
 # --- document ----------------------------------------------------------------------------
 
+STATUS_TEXT = {"overdue": "Overdue", "due": "Due now", "needs_birth_date": "Needs date of birth",
+               "upcoming": "Upcoming", "done": "Done"}
+
+
+def _checkups_html(items: list[dict]) -> str:
+    if not items:
+        return "<p class='muted'>No checks are due from the items above.</p>"
+    rows = "".join(
+        f"<tr><td><b>{escape(c['title'])}</b><br><span class='muted'>{escape(c['because'])}</span></td>"
+        f"<td><span class='lvl {'high' if c['status'] in ('due', 'overdue') else 'info'}'>{STATUS_TEXT[c['status']]}</span></td>"
+        f"<td>{escape(c['due_on'] or ('from age ' + str(c['start_age']) if c['start_age'] else '—'))}</td>"
+        f"<td>{escape(c['last_done'] or 'Not recorded')}{(' (' + escape(c['last_done_how']) + ')') if c['last_done_how'] else ''}</td></tr>"
+        for c in items)
+    return (f"<table><tr><th style='width:38%'>Check</th><th style='width:14%'>Status</th><th style='width:16%'>Due</th>"
+            f"<th>Last done</th></tr>{rows}</table>")
+
+
 def render_html(profile: HealthProfile, report: InsightReport, today: Optional[date] = None,
-                shared_included: bool = True) -> str:
+                shared_included: bool = True, checkups: Optional[list[dict]] = None) -> str:
+    """``checkups``: the patient's check-up schedule (fhg/schedule.py), shown after the items when given."""
     today = today or date.today()
     age = profile.age(today)
     sex = profile.sex.value.capitalize() if profile.sex else "Not recorded"
@@ -283,6 +301,8 @@ def render_html(profile: HealthProfile, report: InsightReport, today: Optional[d
 
 <h2>Items to consider</h2>
 <table><tr><th style="width:14%">Priority</th><th style="width:38%">Finding and criteria met</th><th>Suggested consideration</th><th style="width:20%">Guideline</th></tr>{rows_findings}</table>
+
+{'<h2>Check-up schedule</h2>' + _checkups_html(checkups) if checkups is not None else ''}
 
 <h2>Pedigree</h2>
 <div class="pedigree">{pedigree_svg(profile)}</div>

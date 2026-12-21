@@ -44,7 +44,7 @@
   .code { font: 600 18px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .06em; background: var(--accent-soft); color: var(--accent); padding: 8px 12px; border-radius: 8px; display: inline-block; }
   .table-wrap { overflow-x: auto; }
   .num { text-align: right; }
-  #attention a { color: var(--accent); font-weight: 600; }
+  #attention a, #recall a { color: var(--accent); font-weight: 600; }
   tr.flash td { background: var(--mod-bg); transition: background .6s; }
   table { width: 100%; border-collapse: collapse; min-width: 620px; }
   td.act { white-space: nowrap; width: 1%; }
@@ -104,6 +104,15 @@
         referred with no update after 14, scheduled and not done after 30. Set the status in the worklist to clear an item.</p>
       <div class="table-wrap"><table><thead><tr><th>Patient</th><th>Care program</th><th>Why</th><th class="num">Days</th></tr></thead>
         <tbody id="attention"></tbody></table></div>
+    </div>
+    <div id="recall-card" class="card hidden">
+      <div class="row" style="justify-content:space-between; margin-bottom:6px"><h2 style="margin:0">Due for a check-up</h2>
+        <button id="recall-csv">Download for reminder calls (CSV)</button></div>
+      <p class="muted" style="margin-top:0">Patients due or overdue for a check their family history calls for: colonoscopy,
+        lipid profile, blood sugar and so on. Dates update when results come in or the patient marks it done. The download
+        has name, check and date only.</p>
+      <div class="table-wrap"><table><thead><tr><th>Patient</th><th>Check</th><th>Status</th><th>Due</th><th>Last done</th></tr></thead>
+        <tbody id="recall"></tbody></table></div>
     </div>
     <div class="split">
       <div class="card">
@@ -199,6 +208,13 @@ async function loadOrg() {
   show("attention-card", att.length > 0);
   $("attention").innerHTML = att.map((a) => `<tr><td><a href="#" data-goto="${esc(a.patient_ref)}">${esc(a.display_name)}</a></td>
     <td>${esc(a.program)}</td><td>${esc(a.reason)}</td><td class="num"><b>${esc(a.days)}</b></td></tr>`).join("");
+  api(`/v1/orgs/${orgId}/recall`).then((rows) => {
+    show("recall-card", rows.length > 0);
+    $("recall").innerHTML = rows.map((r) => `<tr><td><a href="#" data-goto="${esc(r.patient_ref)}">${esc(r.display_name)}</a></td>
+      <td>${esc(r.title)}<br><span class="muted">${esc(r.because)}</span></td>
+      <td>${r.status === "overdue" ? "<b>Overdue</b>" : "Due"}</td><td>${esc(r.due_on || "")}</td>
+      <td>${esc(r.last_done || "Not recorded")}</td></tr>`).join("");
+  }).catch(() => show("recall-card", false));
   $("tiles").innerHTML = [
     [im.patients_connected, "Patients connected"],
     [im.patients_with_high_priority, "Worth discussing soon"],
@@ -275,7 +291,17 @@ $("join-org").onclick = async () => {
 };
 $("org-select").onchange = (e) => { orgId = e.target.value; loadOrg(); };
 $("filter").onchange = renderRows;
-// "Needs attention" → that patient's row in the worklist.
+// "Needs attention" and "Due for a check-up" → that patient's row in the worklist.
+$("recall").onclick = (e) => $("attention").onclick(e);
+$("recall-csv").onclick = async () => {
+  try {
+    const text = await api(`/v1/orgs/${orgId}/recall?format=csv`);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
+    a.download = `recall-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click(); URL.revokeObjectURL(a.href);
+  } catch (e) { status("Error: " + e.message); }
+};
 $("attention").onclick = (e) => {
   const a = e.target.closest("[data-goto]"); if (!a) return;
   e.preventDefault();
