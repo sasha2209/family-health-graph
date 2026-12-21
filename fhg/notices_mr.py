@@ -77,4 +77,7 @@ NOTICES_MR: dict[str, str] = {
 
     # --- check-up schedule ---
     "It's time for: {item}. Open the app to book it, or mark it done if you've had it.": "याची वेळ झाली आहे: {item}. बुक करण्यासाठी अ‍ॅप उघडा, किंवा झाले असल्यास तसे नोंदवा.",
+
+    # --- caregiver check-ups ---
+    "A check-up is due for {who}: {item}. Mark it done in caregiver mode once it's had.": "{who} यांच्या तपासणीची वेळ झाली आहे: {item}. तपासणी झाल्यावर काळजीवाहक मोडमध्ये झाले म्हणून नोंदवा.",
 }

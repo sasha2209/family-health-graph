@@ -3,7 +3,7 @@ import * as SecureStore from 'expo-secure-store';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Platform } from 'react-native';
 
-import { isLang, translate, type Lang, type Vars } from './translate';
+import { isLang, setRequestLang, translate, type Lang, type Vars } from './translate';
 
 export { isLang, LANGS, LOCALE, N, translate, type Lang } from './translate';
 
@@ -46,6 +46,7 @@ const I18nContext = createContext<I18n>({ lang: 'en', setLang: async () => undef
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(deviceLang);
+  setRequestLang(lang);   // during render, so screens' first requests already carry it
   useEffect(() => {
     prefStore.get().then((saved) => { if (isLang(saved)) setLangState(saved); }).catch(() => undefined);
   }, []);

@@ -75,4 +75,7 @@ NOTICES_HI: dict[str, str] = {
 
     # --- check-up schedule ---
     "It's time for: {item}. Open the app to book it, or mark it done if you've had it.": "इसका समय आ गया है: {item}। बुक करने के लिए ऐप खोलें, या हो चुका हो तो पूरा बताएँ।",
+
+    # --- caregiver check-ups ---
+    "A check-up is due for {who}: {item}. Mark it done in caregiver mode once it's had.": "{who} की जाँच का समय हो गया है: {item}। जाँच हो जाने पर देखभाल मोड में पूरा बताएँ।",
 }

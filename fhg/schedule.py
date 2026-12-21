@@ -129,3 +129,67 @@ def reminders_due(items: list[dict], today: date) -> list[dict]:
     A never-done test that an action item recommends is already followed up by the booking reminders."""
     return [c for c in items if c["status"] in ("due", "overdue") and c["due_on"]
             and (c["last_done"] or c["start_age"] is not None) and c["due_on"] <= today.isoformat()]
+
+
+# --- monitoring for a relative you care for -------------------------------------------------------
+# For a parent with a long-term condition, what's routinely checked and how often (ADA Standards of Care for diabetes;
+# common practice for high blood pressure and cholesterol). Shown in caregiver mode; reminders go to the care circle.
+@dataclass(frozen=True)
+class MonitoringCheck:
+    id: str
+    title: str
+    conditions: frozenset[str]
+    every_months: int
+    observations: frozenset[str] = frozenset()
+
+
+DIABETES = frozenset({"type_2_diabetes", "type_1_diabetes"})
+MONITORING = [
+    MonitoringCheck("hba1c", mark("HbA1c (3-month blood sugar)"), DIABETES, 3, frozenset({"hba1c"})),
+    MonitoringCheck("kidney", mark("Kidney function (creatinine, eGFR)"), DIABETES | {"hypertension"}, 12,
+                    frozenset({"creatinine", "egfr"})),
+    MonitoringCheck("urine_albumin", mark("Urine albumin test (ACR)"), DIABETES, 12),
+    MonitoringCheck("eye", mark("Eye check for diabetes (retina)"), DIABETES, 12),
+    MonitoringCheck("lipids", mark("Lipid profile (cholesterol)"),
+                    DIABETES | {"hypertension", "hyperlipidemia", "familial_hypercholesterolemia",
+                                "coronary_artery_disease", "stroke"}, 12,
+                    frozenset({"ldl_cholesterol", "total_cholesterol", "hdl_cholesterol", "triglycerides"})),
+]
+MONITORING_BY_ID = {c.id: c for c in MONITORING}
+HOW_MEMBER = {"result": mark("a lab result in their record"), "you": mark("marked done in the app")}
+
+
+def member_key(member_id: str, check_id: str) -> str:
+    """How a relative's "I had it done" is stored in screenings_done (on the record owner's account)."""
+    return f"{member_id}:{check_id}"
+
+
+def build_for_member(member, marked: dict[str, date], today: Optional[date] = None) -> list[dict]:
+    """Monitoring checks for a relative's long-term conditions, most urgent first."""
+    from .terminology import CONCEPTS_BY_CATEGORY
+    today = today or date.today()
+    has = {c.category for c in member.conditions if c.category}
+    out = []
+    for check in MONITORING:
+        why = sorted(has & check.conditions)
+        if not why:
+            continue
+        candidates = [(o.effective_date, "result") for o in member.observations
+                      if o.code in check.observations and o.effective_date]
+        mine = marked.get(member_key(member.id, check.id))
+        if mine:
+            candidates.append((mine, "you"))
+        done_on, how = max(candidates) if candidates else (None, None)
+        if done_on:
+            due = _add_months(done_on, check.every_months)
+            status = "upcoming" if due > today else ("overdue" if (today - due).days > OVERDUE_AFTER_DAYS else "due")
+        else:
+            due, status = today, "due"
+        out.append({
+            "id": check.id, "title": tr(check.title), "rule_id": None, "start_age": None, "tests": [],
+            "because": tr(" and ").join(tr(CONCEPTS_BY_CATEGORY[c].display) for c in why if c in CONCEPTS_BY_CATEGORY),
+            "status": status, "due_on": due.isoformat(), "every_months": check.every_months,
+            "last_done": done_on.isoformat() if done_on else None,
+            "last_done_how": tr(HOW_MEMBER[how]) if how else None,
+        })
+    return sorted(out, key=lambda c: (STATUS_ORDER[c["status"]], c["due_on"]))

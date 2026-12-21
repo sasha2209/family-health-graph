@@ -25,3 +25,9 @@ export function translate(lang: Lang, text: string, vars?: Vars): string {
 
 /** Marks a string for translation where it's defined but translated later with t() (e.g. lists built ahead). */
 export const N = (text: string): string => text;
+
+/** The language the app is showing, sent to the server as X-Lang so text it writes back (check-up names, for
+ * example) matches the screen. Set by LanguageProvider. */
+let requestLang: Lang = 'en';
+export const setRequestLang = (lang: Lang): void => { requestLang = lang; };
+export const getRequestLang = (): Lang => requestLang;

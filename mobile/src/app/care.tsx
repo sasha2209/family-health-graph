@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Pressable, Share, Text, View } from 'react-native';
 
 import { Badge, Row, Section } from '../components/list';
+import { STATUS_LABEL as CHECK_LABEL, whenText } from '../components/ScheduleCard';
 import { Body, Button, Card, Chips, ErrorText, Field, H2, Loading, Screen, styles } from '../components/ui';
 import { shareHtmlAsPdf } from '../lib/doctorSummary';
 import { capitalize, formatDay, label } from '../lib/format';
@@ -37,6 +38,7 @@ export default function CareScreen() {
   const [allergies, setAllergies] = useState('');
   const [stockFor, setStockFor] = useState<{ id: string; value: string } | null>(null);
   const [shown, setShown] = useState<string | null>(null);
+  const [checkupDate, setCheckupDate] = useState<{ id: string; date: string } | null>(null);
   const [waForm, setWaForm] = useState<{ phone: string; lang: Lang; agreed: boolean } | null>(null);
 
   if (!data) return <Screen>{error ? <ErrorText>{error}</ErrorText> : <Loading />}</Screen>;
@@ -221,6 +223,36 @@ export default function CareScreen() {
           <Row title={t('Add a medicine')} onPress={() => setAdding(true)} last />
         )}
       </Section>
+
+      {d.checkups.length > 0 && (
+        <Section title={t('Check-ups')}>
+          {d.checkups.map((x, i) => (
+            checkupDate?.id === x.id ? (
+              <View key={x.id} style={{ padding: 16, gap: 8 }}>
+                <Body>{x.title}</Body>
+                <Field label={t('When was it done? (YYYY-MM-DD)')} value={checkupDate.date}
+                       onChangeText={(v) => setCheckupDate({ id: x.id, date: v })} />
+                <View style={styles.row}>
+                  <Button title={t('Save')} variant="primary" disabled={!/^\d{4}-\d{2}-\d{2}$/.test(checkupDate.date)}
+                          onPress={() => { const v = checkupDate; setCheckupDate(null);
+                                           run(() => api.careCheckupDone(id, v.id, { done_on: v.date })); }} />
+                  <Button title={t('Cancel')} onPress={() => setCheckupDate(null)} />
+                </View>
+              </View>
+            ) : (
+              <Row key={x.id} title={x.title}
+                   eyebrow={<Text style={{ color: x.status === 'overdue' || x.status === 'due' ? c.level.high.fg : c.muted,
+                                           fontSize: 12, fontWeight: '700' }}>{t(CHECK_LABEL[x.status])}</Text>}
+                   detail={[whenText(x, t), t('Because: {item}', { item: x.because })].filter(Boolean).join(' · ')}
+                   onPress={() => setCheckupDate({ id: x.id, date: new Date().toISOString().slice(0, 10) })}
+                   last={i === d.checkups.length - 1} />
+            )
+          ))}
+          <Body muted style={{ fontSize: 12, padding: 16, paddingTop: 4 }}>
+            {t('Tap a check-up to record when it was done. Lab reports you add for them count automatically.')}
+          </Body>
+        </Section>
+      )}
 
       <Section title={t('Emergency details')}>
         {editingInfo && info ? (

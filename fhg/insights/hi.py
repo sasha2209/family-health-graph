@@ -318,4 +318,12 @@ HI: dict[str, str] = {
     "a lab result in your record": "आपके रिकॉर्ड में लैब का नतीजा",
     "a completed test booking": "पूरी हुई टेस्ट बुकिंग",
     "you marked it done": "आपने इसे पूरा बताया",
+
+    # --- monitoring for a relative (fhg/schedule.py) ---
+    "HbA1c (3-month blood sugar)": "HbA1c (3 महीने की शुगर)",
+    "Kidney function (creatinine, eGFR)": "किडनी फ़ंक्शन (क्रिएटिनिन, eGFR)",
+    "Urine albumin test (ACR)": "पेशाब में एल्ब्यूमिन की जाँच (ACR)",
+    "Eye check for diabetes (retina)": "डायबिटीज़ के लिए आँखों की जाँच (रेटिना)",
+    "a lab result in their record": "उनके रिकॉर्ड में लैब का नतीजा",
+    "marked done in the app": "ऐप में पूरा बताया गया",
 }
