@@ -299,6 +299,15 @@ class ScreeningDoneIn(BaseModel):
     forget: bool = Field(False, description="Remove your own entry (lab results and bookings still count)")
 
 
+class RecallItemIn(BaseModel):
+    patient_ref: str
+    check: str
+
+
+class RecallRemindIn(BaseModel):
+    items: list[RecallItemIn] = Field(min_length=1, max_length=500)
+
+
 class ConsentIn(BaseModel):
     scope: str
     granted: bool
@@ -2448,11 +2457,13 @@ def create_app(settings: Optional[Settings] = None,
         out = []
         for row, p, profile in org_rows(org_id):
             report = generate_insights(profile)
+            reminded = clinic_reminders_sent(org_id, p["user_id"])
             for c in checkups_for(p["user_id"], profile, report):
                 if c["status"] in ("due", "overdue"):
                     out.append({"patient_ref": row["patient_ref"], "display_name": row["display_name"],
                                 "check": c["id"], "title": c["title"], "status": c["status"], "due_on": c["due_on"],
-                                "because": c["because"], "last_done": c["last_done"]})
+                                "because": c["because"], "last_done": c["last_done"],
+                                "last_reminded": reminded.get(c["id"])})
             store.audit(p["user_id"], f"org:{org_id}", "clinic.viewed_recall", {"org": org["name"]})
         out.sort(key=lambda x: (x["status"] != "overdue", x["due_on"] or "", x["display_name"].lower()))
         if format == "csv":
@@ -2468,6 +2479,51 @@ def create_app(settings: Optional[Settings] = None,
                 "Content-Disposition": f'attachment; filename="recall-{date.today().isoformat()}.csv"',
                 "Cache-Control": "no-store"})
         return JSONResponse(out, headers={"Cache-Control": "no-store"})
+
+    CLINIC_REMINDER_GAP = timedelta(days=14)
+
+    def clinic_reminders_sent(org_id: str, patient_id: str) -> dict[str, str]:
+        """check id → when this clinic last reminded this patient about it (kept in the patient's nudges)."""
+        prefix, out = f"clinic:{org_id}:", {}
+        for n in store.nudges(patient_id):
+            if n["key"].startswith(prefix):
+                check = n["key"][len(prefix):]
+                out[check] = max(out.get(check, ""), n["sent_at"])
+        return out
+
+    @app.post("/v1/orgs/{org_id}/recall/remind")
+    def org_recall_remind(org_id: str, body: RecallRemindIn, user_id: str = Depends(current_user)) -> dict:
+        """Remind patients in the app (and on their phone) that a check-up is due, in their language. Only checks
+        that are due now, and at most once every 14 days per patient and check."""
+        org = staff_org(org_id, user_id)
+        rows = {row["patient_ref"]: (p, profile) for row, p, profile in org_rows(org_id)}
+        now = datetime.now(timezone.utc)
+        sent, skipped = 0, []
+        for item in body.items:
+            found = rows.get(item.patient_ref)
+            if found is None:
+                skipped.append({"patient_ref": item.patient_ref, "check": item.check, "reason": "not_connected"})
+                continue
+            p, profile = found
+            lang = store.user_lang(p["user_id"])
+            with insight_language(lang):
+                report = generate_insights(profile)
+                check = next((c for c in schedule.build(
+                    profile, report.insights, store.bookings_for_user(p["user_id"]), store.screenings_done(p["user_id"]),
+                    referrals=store.referrals_for_patient(p["user_id"])) if c["id"] == item.check), None)
+            if check is None or check["status"] not in ("due", "overdue"):
+                skipped.append({"patient_ref": item.patient_ref, "check": item.check, "reason": "not_due"})
+                continue
+            last = clinic_reminders_sent(org_id, p["user_id"]).get(item.check)
+            if last and now - datetime.fromisoformat(last) < CLINIC_REMINDER_GAP:
+                skipped.append({"patient_ref": item.patient_ref, "check": item.check, "reason": "reminded_recently"})
+                continue
+            notifier.notify(p["user_id"], "reminder", N.say(lang, N.CLINIC_REMINDER, org=org["name"], item=check["title"]),
+                            url="/schedule")
+            store.record_nudge(p["user_id"], f"clinic:{org_id}:{item.check}", now.isoformat())
+            store.audit(p["user_id"], f"org:{org_id}", "clinic.sent_reminder", {"org": org["name"], "check": item.check})
+            sent += 1
+        return {"sent": sent, "skipped": skipped}
 
     @app.get("/v1/orgs/{org_id}/patients/{patient_ref}/report", response_class=HTMLResponse)
     def org_patient_report(org_id: str, patient_ref: str, user_id: str = Depends(current_user)) -> HTMLResponse:

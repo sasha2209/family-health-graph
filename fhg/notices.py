@@ -43,6 +43,7 @@ FAMILY_CASCADE = mark("Your {who} shared a result that can run in families ({con
                       "it with your clinician or a genetic counselor.")
 SCHEDULE_DUE = mark("It's time for: {item}. Open the app to book it, or mark it done if you've had it.")
 CARE_CHECKUP_DUE = mark("A check-up is due for {who}: {item}. Mark it done in caregiver mode once it's had.")
+CLINIC_REMINDER = mark("{org} reminds you: {item} is due. Open the app to book it, or mark it done if you've had it.")
 CHANNELS = {"email": mark("email"), "WhatsApp": mark("WhatsApp")}
 
 # Names that appear inside notices.

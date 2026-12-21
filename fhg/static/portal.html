@@ -107,11 +107,13 @@
     </div>
     <div id="recall-card" class="card hidden">
       <div class="row" style="justify-content:space-between; margin-bottom:6px"><h2 style="margin:0">Due for a check-up</h2>
-        <button id="recall-csv">Download for reminder calls (CSV)</button></div>
+        <div class="row"><button id="recall-remind-all" class="primary">Remind everyone due</button>
+          <button id="recall-csv">Download for reminder calls (CSV)</button></div></div>
       <p class="muted" style="margin-top:0">Patients due or overdue for a check their family history calls for: colonoscopy,
-        lipid profile, blood sugar and so on. Dates update when results come in or the patient marks it done. The download
-        has name, check and date only.</p>
-      <div class="table-wrap"><table><thead><tr><th>Patient</th><th>Check</th><th>Status</th><th>Due</th><th>Last done</th></tr></thead>
+        lipid profile, blood sugar and so on. Dates update when results come in or the patient marks it done.
+        <b>Remind</b> sends the patient a notice in the app and on their phone, in their language; each check at most once
+        every 14 days. The download has name, check and date only.</p>
+      <div class="table-wrap"><table><thead><tr><th>Patient</th><th>Check</th><th>Status</th><th>Due</th><th>Last done</th><th>Reminded</th><th></th></tr></thead>
         <tbody id="recall"></tbody></table></div>
     </div>
     <div class="split">
@@ -213,7 +215,11 @@ async function loadOrg() {
     $("recall").innerHTML = rows.map((r) => `<tr><td><a href="#" data-goto="${esc(r.patient_ref)}">${esc(r.display_name)}</a></td>
       <td>${esc(r.title)}<br><span class="muted">${esc(r.because)}</span></td>
       <td>${r.status === "overdue" ? "<b>Overdue</b>" : "Due"}</td><td>${esc(r.due_on || "")}</td>
-      <td>${esc(r.last_done || "Not recorded")}</td></tr>`).join("");
+      <td>${esc(r.last_done || "Not recorded")}</td>
+      <td>${r.last_reminded ? esc(r.last_reminded.slice(0, 10)) : "—"}</td>
+      <td><button data-remind="${esc(r.patient_ref)}" data-check="${esc(r.check)}"
+        ${r.last_reminded && Date.now() - Date.parse(r.last_reminded) < 14 * 864e5 ? "disabled" : ""}>Remind</button></td></tr>`).join("");
+    recallRows = rows;
   }).catch(() => show("recall-card", false));
   $("tiles").innerHTML = [
     [im.patients_connected, "Patients connected"],
@@ -292,7 +298,27 @@ $("join-org").onclick = async () => {
 $("org-select").onchange = (e) => { orgId = e.target.value; loadOrg(); };
 $("filter").onchange = renderRows;
 // "Needs attention" and "Due for a check-up" → that patient's row in the worklist.
-$("recall").onclick = (e) => $("attention").onclick(e);
+let recallRows = [];
+async function remind(items) {
+  if (!items.length) { status("Everyone due was reminded in the last 14 days."); return; }
+  try {
+    const r = await api(`/v1/orgs/${orgId}/recall/remind`, { method: "POST", body: JSON.stringify({ items }) });
+    const recent = r.skipped.filter((s) => s.reason === "reminded_recently").length;
+    status(`Sent ${r.sent} reminder${r.sent === 1 ? "" : "s"}` + (recent ? `; ${recent} already reminded in the last 14 days.` : "."));
+    await loadOrg();
+  } catch (e) { status("Error: " + e.message); }
+}
+$("recall").onclick = (e) => {
+  const b = e.target.closest("[data-remind]");
+  if (b) { b.disabled = true; remind([{ patient_ref: b.dataset.remind, check: b.dataset.check }]); return; }
+  $("attention").onclick(e);
+};
+$("recall-remind-all").onclick = () => {
+  const fresh = recallRows.filter((r) => !(r.last_reminded && Date.now() - Date.parse(r.last_reminded) < 14 * 864e5));
+  if (fresh.length && !confirm(`Send ${fresh.length} reminder${fresh.length === 1 ? "" : "s"} to patients in the app?`)) return;
+  remind(fresh.map((r) => ({ patient_ref: r.patient_ref, check: r.check })));
+};
+
 $("recall-csv").onclick = async () => {
   try {
     const text = await api(`/v1/orgs/${orgId}/recall?format=csv`);
