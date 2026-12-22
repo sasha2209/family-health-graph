@@ -329,4 +329,26 @@ MR: dict[str, str] = {
 
     # --- check-up schedule: clinic referrals ---
     "your clinic completed the referral": "तुमच्या क्लिनिकने रेफरल पूर्ण केले",
+
+    # --- more conditions (fhg/terminology.py) ---
+    "Lung cancer": "फुफ्फुसाचा कर्करोग",
+    "Liver cancer": "यकृताचा (लिव्हरचा) कर्करोग",
+    "Cervical cancer": "गर्भाशयमुखाचा (सर्व्हिक्सचा) कर्करोग",
+    "Thyroid cancer": "थायरॉईडचा कर्करोग",
+    "Mouth (oral) cancer": "तोंडाचा कर्करोग",
+    "Cardiomyopathy": "कार्डिओमायोपॅथी (हृदयाच्या स्नायूंचा आजार)",
+    "Sudden cardiac death": "अचानक हृदय बंद पडून मृत्यू",
+    "Hypothyroidism (underactive thyroid)": "हायपोथायरॉईडिझम (थायरॉईड कमी काम करणे)",
+    "Obesity": "लठ्ठपणा",
+    "Thalassemia": "थॅलेसेमिया",
+    "Sickle cell disease": "सिकलसेल आजार",
+    "Chronic kidney disease": "मूत्रपिंडाचा दीर्घकालीन आजार",
+    "Asthma": "दमा (अस्थमा)",
+    "Glaucoma": "काचबिंदू (ग्लॉकोमा)",
+    "Osteoporosis": "ऑस्टिओपोरोसिस (हाडे ठिसूळ होणे)",
+    "Celiac disease": "सीलिॲक आजार",
+    "Parkinson's disease": "पार्किन्सन आजार",
+    "Depression": "नैराश्य (डिप्रेशन)",
+    "Bipolar disorder": "बायपोलर डिसऑर्डर",
+    "Schizophrenia": "स्किझोफ्रेनिया",
 }

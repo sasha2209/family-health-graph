@@ -32,7 +32,12 @@ def rels(profile):
     ("congenital heart disease", "congenital_heart_disease"),
     ("BRCA2 mutation", "hboc_variant"),
     ("some cancer", "cancer_unspecified"),
-    ("asthma", None),
+    ("asthma", "asthma"),
+    ("thalassemia minor", "thalassemia"),
+    ("Mother had lung and liver cancer", "lung_cancer"),
+    ("eczema", None),
+    ("Thyroid stimulating hormone (TSH)", None),          # a lab test's name is not a diagnosis
+    ("Kidney function test", None),
 ])
 def test_category_from_text(text, expected):
     assert category_from_text(text) == expected
