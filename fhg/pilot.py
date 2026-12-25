@@ -109,6 +109,23 @@ def report(store, now: Optional[datetime] = None, only: Optional[set[str]] = Non
     survey = {qid: {"question": q["text"], "answers": dict(Counter(a["answer"] for a in answers if a["question"] == qid)),
                     "responses": sum(1 for a in answers if a["question"] == qid)} for qid, q in QUESTIONS.items()}
 
+    # Where families came from (pilot channels: /j/<tag> join links).
+    names = {c["tag"]: c["name"] for c in store.channels()}
+    came_from = store.user_channels()
+    booked = {b["user_id"] for b in bookings}
+    by_channel: dict[str, dict] = {}
+    for uid in uids:
+        tag = came_from.get(uid) or ""
+        row = by_channel.setdefault(tag, {"channel": names.get(tag, tag) if tag else "No channel link", "tag": tag or None,
+                                          "families": 0, "with_relatives": 0, "booked_a_test": 0, "active_last_7_days": 0})
+        row["families"] += 1
+        row["with_relatives"] += bool(profiles[uid].family)
+        row["booked_a_test"] += uid in booked
+    for u in users:
+        if u["last_seen"] and now - datetime.fromisoformat(u["last_seen"]) <= timedelta(days=7):
+            by_channel[came_from.get(u["id"]) or ""]["active_last_7_days"] += 1
+    channels = sorted(by_channel.values(), key=lambda r: (r["tag"] is None, -r["families"]))
+
     return {
         "generated_at": now.isoformat(),
         "families": {"total": len(uids), "with_relatives": with_family, "with_three_generations": three_gen,
@@ -124,6 +141,7 @@ def report(store, now: Optional[datetime] = None, only: Optional[set[str]] = Non
         "caregiving": {"people_with_reminders": len(circles), "doses_scheduled_28d": scheduled, "doses_taken_28d": taken,
                        "adherence_percent": _pct(taken, scheduled)},
         "survey": survey,
+        "channels": channels,
     }
 
 
@@ -163,6 +181,10 @@ def to_csv(r: dict) -> str:
     w.writerow(["Findings", "Families with an item to discuss soon", _shown(r["findings"]["families_with_an_item_to_discuss_soon"])])
     for title, n in r["findings"]["by_item"].items():
         w.writerow(["Findings", title, _shown(n)])
+    for ch in r.get("channels", []):
+        for key, label in (("families", "Families"), ("with_relatives", "Added at least one relative"),
+                           ("booked_a_test", "Booked a test"), ("active_last_7_days", "Used the app in the last 7 days")):
+            w.writerow(["Channels", f"{ch['channel']}: {label}", _shown(ch[key])])
     for s in r["survey"].values():
         w.writerow(["Survey", s["question"] + " (responses)", _shown(s["responses"])])
         for answer, n in s["answers"].items():

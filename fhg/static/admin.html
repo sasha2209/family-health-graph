@@ -53,7 +53,7 @@
   table { width: 100%; border-collapse: collapse; }
   th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
   th { font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
-  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .badge { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 99px; text-transform: uppercase; letter-spacing: .03em; }
   .b-ok { background: var(--accent-soft); color: var(--accent); } .b-bad { background: var(--high-bg); color: var(--high); }
   .b-warn { background: var(--mod-bg); color: var(--mod); } .b-none { background: var(--bg); color: var(--muted); }
@@ -114,6 +114,24 @@
         <button class="primary" id="report-csv">Download CSV to share</button></div>
       <p class="muted small">Across every family in the pilot. The CSV shows counts from 1 to 4 as “&lt;5” so no family can be picked out.</p>
       <div id="report"></div>
+    </div>
+    <div class="card">
+      <h2>Channel join links</h2>
+      <p class="muted small">One link (and QR code) per housing society, women's group, senior citizens' association or
+        employer. New families who sign up through a link are counted for that channel in the pilot report, so you can
+        see which channel works. Only the channel is recorded.</p>
+      <form id="channel-form" class="grid2">
+        <label class="f">Name<input name="name" required minlength="2" maxlength="80" placeholder="Baner housing society"></label>
+        <label class="f">Tag, used in the link<input name="tag" required pattern="[a-z0-9][a-z0-9\-]{1,39}" maxlength="40" placeholder="society-baner"></label>
+        <label class="f">Kind<select name="kind">
+          <option value="society">Housing society</option><option value="women_group">Women's group / Haldi-Kumkum</option>
+          <option value="seniors">Senior citizens' association</option><option value="employer">Employer</option>
+          <option value="clinic">Clinic</option><option value="event">Event or camp</option>
+          <option value="online">Online (WhatsApp, social)</option><option value="other">Other</option></select></label>
+        <div class="row" style="align-items:end"><button class="primary">Create link</button></div>
+      </form>
+      <div class="table-wrap" style="margin-top:12px"><table id="channels"><thead><tr><th>Channel</th><th>Link</th>
+        <th class="num">Families</th><th></th></tr></thead><tbody></tbody></table></div>
     </div>
     <div class="card">
       <h2>Demand report for labs and hospitals</h2>
@@ -258,7 +276,7 @@
     document.querySelectorAll('nav [data-tab]').forEach((b) => {
       if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
-    ({ overview: loadOverview, report: loadReport, partners: loadPartners, practice: loadPractice, grievances: loadGrievances, breaches: loadBreaches, jobs: loadJobs })[tab]();
+    ({ overview: loadOverview, report: () => { loadReport(); loadChannels(); }, partners: loadPartners, practice: loadPractice, grievances: loadGrievances, breaches: loadBreaches, jobs: loadJobs })[tab]();
   }
   $('#tabs').addEventListener('click', (e) => { const t = e.target.closest('[data-tab]'); if (t) show(t.dataset.tab); });
   $('#signout').addEventListener('click', () => { try { sessionStorage.removeItem('fhg_admin'); } catch { /* ignore */ } location.reload(); });
@@ -366,6 +384,13 @@
       <h3 style="font-size:14px;margin:16px 0 6px">Caregiving</h3>
       ${table([['People with medicine reminders', cg.people_with_reminders], ['Doses scheduled (28 days)', cg.doses_scheduled_28d],
         ['Doses marked taken', cg.doses_taken_28d], ['Doses taken', pct(cg.adherence_percent)]])}
+      <h3 style="font-size:14px;margin:16px 0 6px">By channel</h3>
+      ${(r.channels || []).length ? `<div class="table-wrap"><table><thead><tr><th>Channel</th><th class="num">Families</th>
+        <th class="num">Added relatives</th><th class="num">Booked a test</th><th class="num hide-s">Active, 7 days</th></tr></thead><tbody>
+        ${r.channels.map((ch) => `<tr><td>${esc(ch.channel)}</td><td class="num">${esc(ch.families)}</td>
+          <td class="num">${esc(ch.with_relatives)}</td><td class="num">${esc(ch.booked_a_test)}</td>
+          <td class="num hide-s">${esc(ch.active_last_7_days)}</td></tr>`).join('')}</tbody></table></div>`
+        : '<p class="muted small">No families yet.</p>'}
       <h3 style="font-size:14px;margin:16px 0 6px">Surveys</h3>${survey}
       <p class="muted small" style="margin-top:12px">Generated ${esc(when(r.generated_at))}.</p>`;
   });
@@ -376,6 +401,28 @@
     const a = document.createElement('a'); a.href = url;
     a.download = (res.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1] || 'pilot-report.csv';
     a.click(); URL.revokeObjectURL(url);
+  }));
+
+  const loadChannels = guard(async () => {
+    const list = await api('/admin/channels');
+    $('#channels tbody').innerHTML = list.length ? list.map((c) => `<tr><td>${esc(c.name)}<div class="muted small">${esc(c.kind.replace(/_/g, ' '))}</div></td>
+      <td><a href="${esc(c.link)}" target="_blank" rel="noopener">${esc(c.link.replace(/^https?:\/\//, ''))}</a>
+        · <a href="${esc(c.qr)}" target="_blank" rel="noopener">QR code</a></td>
+      <td class="num">${esc(c.families)}</td>
+      <td>${c.families ? '' : `<button data-delete-channel="${esc(c.tag)}">Delete</button>`}</td></tr>`).join('')
+      : '<tr><td colspan="4" class="muted">No channel links yet.</td></tr>';
+  });
+  $('#channel-form').addEventListener('submit', guard(async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    await api('/admin/channels', { method: 'POST', body: JSON.stringify({ name: f.get('name'), tag: f.get('tag'), kind: f.get('kind') }) });
+    e.target.reset(); loadChannels();
+  }));
+  $('#channels').addEventListener('click', guard(async (e) => {
+    const b = e.target.closest('[data-delete-channel]');
+    if (!b || !confirm('Delete this link? Printed QR codes will open the app without counting the channel.')) return;
+    await api(`/admin/channels/${encodeURIComponent(b.dataset.deleteChannel)}`, { method: 'DELETE' });
+    loadChannels();
   }));
 
   async function demandFetch(format) {
