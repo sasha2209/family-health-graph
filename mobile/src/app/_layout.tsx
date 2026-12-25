@@ -46,6 +46,7 @@ function RootStack() {
       <Stack.Screen name="invite/[token]" options={{ title: t('Family invitation') }} />
       <Stack.Screen name="sign-in" options={{ title: t('Sign in') }} />
       <Stack.Screen name="clinic/[code]" options={{ title: t('Share with your clinic') }} />
+      <Stack.Screen name="with/[slug]" options={{ title: t('Welcome') }} />
       <Stack.Screen name="care-join/[token]" options={{ title: t('Care circle') }} />
     </Stack>
     </AppLockProvider>

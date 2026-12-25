@@ -138,6 +138,21 @@
       <div class="table-wrap"><table id="catalog"><thead><tr><th>Test</th><th>Price (₹)</th><th>Home collection</th><th>Results in (days)</th></tr></thead><tbody></tbody></table></div>
       <div class="row" style="margin-top:10px"><button class="primary" id="catalog-save">Save price list</button><button id="catalog-close">Close</button></div>
     </div>
+    <div class="card" id="brand-card" hidden>
+      <h2 id="brand-title">Branding</h2>
+      <p class="muted small">The partner's own join link and look. Customers who join through it see the partner's
+        name and logo in the app, its tests first, and "Powered by Family Health Graph". Joining shares nothing with the partner.</p>
+      <form id="brand-form" class="grid2">
+        <label class="f">Link name<input name="slug" required pattern="[a-z0-9][a-z0-9-]{1,38}[a-z0-9]" placeholder="krsnaa-pune"></label>
+        <label class="f">Name customers see<input name="display_name" required maxlength="60"></label>
+        <label class="f">Colour (dark enough for white text)<input name="color" required pattern="#[0-9a-fA-F]{6}" placeholder="#1F4E8C"></label>
+        <label class="f">Logo (https link, optional)<input name="logo_url" type="url" placeholder="https://"></label>
+        <label class="f">Tagline (optional)<input name="tagline" maxlength="120"></label>
+        <label class="f">Support phone (optional)<input name="support_phone" maxlength="20"></label>
+        <div class="row" style="align-items:end"><button class="primary">Save branding</button><button type="button" id="brand-close">Close</button></div>
+      </form>
+      <div id="brand-link" class="secret" hidden style="margin-top:12px"></div>
+    </div>
   </section>
 
   <section data-panel="practice" hidden>
@@ -361,6 +376,7 @@
       <td>${p.catalog.length ? p.catalog.map((i) => esc(meta.tests[i.test] ? meta.tests[i.test].split(' (')[0] : i.test) + (i.price_inr != null ? ` ${inr(i.price_inr)}` : '')).join(', ') : '<span class="muted">—</span>'}</td>
       <td>${p.active ? '<span class="badge b-ok">Active</span>' : '<span class="badge b-none">Off</span>'}</td>
       <td class="row"><button data-act="catalog" data-id="${esc(p.id)}">Price list</button>
+        <button data-act="brand" data-id="${esc(p.id)}">${p.brand ? 'Branding' : 'Add branding'}</button>
         <button data-act="${p.active ? 'deactivate' : 'activate'}" data-id="${esc(p.id)}" class="${p.active ? 'danger' : ''}">${p.active ? 'Turn off' : 'Turn on'}</button></td></tr>`).join('')
       : '<tr><td colspan="5" class="muted">No partners yet.</td></tr>';
   });
@@ -368,6 +384,7 @@
     const b = e.target.closest('button[data-act]'); if (!b) return;
     const p = partnersCache.find((x) => x.id === b.dataset.id);
     if (b.dataset.act === 'catalog') return openCatalog(p);
+    if (b.dataset.act === 'brand') return openBrand(p);
     if (b.dataset.act === 'deactivate' && !confirm(`Turn off ${p.name}? Families stop seeing their tests and they lose API access.`)) return;
     await api(`/admin/partners/${encodeURIComponent(p.id)}/${b.dataset.act}`, { method: 'POST' });
     notice(`${p.name} turned ${b.dataset.act === 'activate' ? 'on' : 'off'}.`); loadPartners();
@@ -379,6 +396,30 @@
     const box = $('#new-partner');
     box.innerHTML = `<strong>Copy these now; they are shown only once.</strong><br>API key: ${esc(out.api_key)}<br>Webhook secret: ${esc(out.webhook_secret)}`;
     box.hidden = false; e.target.reset(); loadPartners();
+  }));
+  let branding = null;
+  function showJoinLink(url) {
+    $('#brand-link').innerHTML = `Join link: <a href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a>
+      · <a href="${esc(url)}/qr.svg" target="_blank" rel="noopener">QR code</a>`;
+    $('#brand-link').hidden = false;
+  }
+  function openBrand(p) {
+    branding = p;
+    const f = $('#brand-form'), b = p.brand || {};
+    $('#brand-title').textContent = `Branding: ${p.name}`;
+    for (const k of ['slug', 'display_name', 'color', 'logo_url', 'tagline', 'support_phone']) f.elements[k].value = b[k] || '';
+    if (!b.display_name) f.elements.display_name.value = p.name;
+    $('#brand-link').hidden = true;
+    if (b.slug) showJoinLink(`${location.origin}/p/${b.slug}`);
+    $('#brand-card').hidden = false; $('#brand-card').scrollIntoView({ behavior: 'smooth' });
+  }
+  $('#brand-close').addEventListener('click', () => { $('#brand-card').hidden = true; });
+  $('#brand-form').addEventListener('submit', guard(async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target), body = {};
+    for (const [k, v] of f.entries()) body[k] = String(v).trim() || null;
+    const out = await api(`/admin/partners/${encodeURIComponent(branding.id)}/brand`, { method: 'PUT', body: JSON.stringify(body) });
+    notice(`Saved branding for ${branding.name}.`); showJoinLink(out.join_url); loadPartners();
   }));
   let editing = null;
   function openCatalog(p) {

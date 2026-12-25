@@ -445,6 +445,14 @@ class Store:
         self._add_column_if_missing("organizations", "practice", "INTEGER NOT NULL DEFAULT 0")
         self._add_column_if_missing("users", "practice", "INTEGER NOT NULL DEFAULT 0")
         self._add_column_if_missing("consents", "version", "TEXT")   # which wording was agreed to (pilot study)
+        # White label: a partner's join link (/p/<slug>) and look, and which partner a person joined through.
+        self._add_column_if_missing("partners", "slug", "TEXT")
+        self._add_column_if_missing("partners", "brand", "TEXT")          # JSON {display_name, color, logo_url, ...}
+        self._add_column_if_missing("users", "via_partner", "TEXT")
+        self._add_column_if_missing("users", "via_partner_at", "TEXT")
+        with self._conn:
+            self._conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_partners_slug ON partners(slug)")
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_users_via_partner ON users(via_partner)")
 
     def _add_column_if_missing(self, table: str, column: str, decl: str) -> None:
         cols = {r["name"] for r in self._conn.execute(f"PRAGMA table_info({table})")}
@@ -706,6 +714,52 @@ class Store:
         rows = self._query("SELECT id, name, kind, webhook_url, active, created_at FROM partners "
                            + ("WHERE active = 1 " if active_only else "") + "ORDER BY name")
         return [dict(r) for r in rows]
+
+    # --- white label ----------------------------------------------------------------------------------
+    def set_partner_brand(self, partner_id: str, slug: str, brand: dict) -> bool:
+        """False if another partner already uses the slug."""
+        with self._lock, self._conn:
+            taken = self._conn.execute("SELECT 1 FROM partners WHERE slug = ? AND id != ?", (slug, partner_id)).fetchone()
+            if taken:
+                return False
+            self._conn.execute("UPDATE partners SET slug = ?, brand = ? WHERE id = ?",
+                               (slug, json.dumps(brand), partner_id))
+        return True
+
+    def partner_brand(self, partner_id: str) -> Optional[dict]:
+        rows = self._query("SELECT id, name, kind, slug, brand, active FROM partners WHERE id = ?", (partner_id,))
+        return self._brand_row(rows[0]) if rows else None
+
+    def partner_by_slug(self, slug: str) -> Optional[dict]:
+        rows = self._query("SELECT id, name, kind, slug, brand, active FROM partners WHERE slug = ? AND active = 1",
+                           (slug,))
+        return self._brand_row(rows[0]) if rows else None
+
+    @staticmethod
+    def _brand_row(r: sqlite3.Row) -> Optional[dict]:
+        if not r["slug"] or not r["brand"]:
+            return None
+        return {"partner_id": r["id"], "kind": r["kind"], "slug": r["slug"], "active": bool(r["active"]),
+                **json.loads(r["brand"])}
+
+    def partner_brands(self) -> dict[str, dict]:
+        rows = self._query("SELECT id, name, kind, slug, brand, active FROM partners WHERE slug IS NOT NULL")
+        return {r["id"]: b for r in rows if (b := self._brand_row(r))}
+
+    def set_user_partner(self, user_id: str, partner_id: Optional[str]) -> None:
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE users SET via_partner = ?, via_partner_at = ? WHERE id = ?",
+                               (partner_id, _now() if partner_id else None, user_id))
+
+    def user_partner(self, user_id: str) -> Optional[str]:
+        rows = self._query("SELECT via_partner FROM users WHERE id = ?", (user_id,))
+        return rows[0]["via_partner"] if rows else None
+
+    def partner_customers(self, partner_id: str) -> list[dict]:
+        """People who joined through a partner's link: [{user_id, joined_at}] (practice accounts left out)."""
+        rows = self._query("SELECT id, via_partner_at FROM users WHERE via_partner = ? AND practice = 0 "
+                           "ORDER BY via_partner_at", (partner_id,))
+        return [{"user_id": r["id"], "joined_at": r["via_partner_at"]} for r in rows]
 
     def partner_for_key(self, api_key: str) -> Optional[dict]:
         rows = self._query("SELECT id FROM partners WHERE api_key_hash = ? AND active = 1", (hash_token(api_key),))
