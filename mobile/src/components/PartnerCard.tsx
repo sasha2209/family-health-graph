@@ -10,7 +10,6 @@ import { Button, styles } from './ui';
 
 /** The lab or hospital's own band, shown in its colour, with its logo and name (white label). */
 export function PartnerBand({ brand, children }: { brand: PartnerBrand; children?: React.ReactNode }) {
-  const { t } = useT();
   return (
     <View style={{ backgroundColor: brand.color, borderRadius: 14, padding: 16, gap: 8 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -24,7 +23,6 @@ export function PartnerBand({ brand, children }: { brand: PartnerBrand; children
         </View>
       </View>
       {children}
-      <Text style={{ color: '#fff', opacity: 0.8, fontSize: 12 }}>{t('Powered by Family Health Graph')}</Text>
     </View>
   );
 }
@@ -57,7 +55,8 @@ export function PartnerCard() {
         </View>
       </PartnerBand>
       <Text onPress={confirmRemove} accessibilityRole="button"
-            style={{ color: c.muted, fontSize: 12, alignSelf: 'flex-end', padding: 4 }}>
+            style={{ color: c.muted, fontSize: 13, alignSelf: 'flex-end', paddingHorizontal: 8, minHeight: 48,
+                     textAlignVertical: 'center', lineHeight: 48 }}>
         {t('Remove {name} from my app', { name: brand.display_name })}
       </Text>
     </View>
@@ -65,6 +64,6 @@ export function PartnerCard() {
 }
 
 export function joinedText(t: (s: string, v?: Record<string, string | number>) => string, brand: PartnerBrand) {
-  return t('{name} uses Family Health Graph to keep your family’s reports, family history and check-ups in one place.',
+  return t('{name} keeps your family’s reports, family history and check-ups in one place.',
            { name: brand.display_name });
 }

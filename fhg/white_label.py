@@ -1,8 +1,7 @@
 """White label: a lab or hospital offers Family Health Graph to its own customers under its own name.
 
 Each partner gets a join link (``/p/<slug>``, also as a QR code) and a look (name, colour, logo). People who join
-through it see the partner's name in the app, the partner's tests listed first, and "Powered by Family Health
-Graph". The person stays the owner of their record: joining shares nothing with the partner. They can remove the
+through it see the partner's name and colour in the app and the partner's tests listed first. The person stays the owner of their record: joining shares nothing with the partner. They can remove the
 partner's branding at any time, and nothing about their health reaches the partner unless they book a test or
 consent to share.
 

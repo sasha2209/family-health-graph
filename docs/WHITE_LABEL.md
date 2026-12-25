@@ -14,7 +14,7 @@ colour, and the partner gets more repeat tests. Family Health Graph stays behind
 
 ## What families see
 
-- The join page shows the partner's band ("Powered by Family Health Graph"), what the app does, and that the
+- The join page shows the partner's band, what the app does, and that the
   partner sees nothing about their health unless they book a test with it or choose to share.
 - On Home: the partner's band, with "Your check-ups" and a call button.
 - When booking a test, the partner's offer is listed first.
