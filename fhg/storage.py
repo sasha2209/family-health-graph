@@ -450,6 +450,7 @@ class Store:
         self._add_column_if_missing("partners", "brand", "TEXT")          # JSON {display_name, color, logo_url, ...}
         self._add_column_if_missing("users", "via_partner", "TEXT")
         self._add_column_if_missing("users", "via_partner_at", "TEXT")
+        self._add_column_if_missing("users", "pincode", "TEXT")   # area only, for counts by area (demand report)
         with self._conn:
             self._conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_partners_slug ON partners(slug)")
             self._conn.execute("CREATE INDEX IF NOT EXISTS idx_users_via_partner ON users(via_partner)")
@@ -760,6 +761,30 @@ class Store:
         rows = self._query("SELECT id, via_partner_at FROM users WHERE via_partner = ? AND practice = 0 "
                            "ORDER BY via_partner_at", (partner_id,))
         return [{"user_id": r["id"], "joined_at": r["via_partner_at"]} for r in rows]
+
+    # --- area (PIN code), for counts by area ------------------------------------------------------
+    def set_user_pincode(self, user_id: str, pincode: Optional[str]) -> None:
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE users SET pincode = ? WHERE id = ?", (pincode, user_id))
+
+    def user_pincode(self, user_id: str) -> Optional[str]:
+        rows = self._query("SELECT pincode FROM users WHERE id = ?", (user_id,))
+        return rows[0]["pincode"] if rows else None
+
+    def user_areas(self) -> dict[str, Optional[str]]:
+        """Each real person's area: the PIN code they gave, else the one on their latest test booking."""
+        out = {r["id"]: r["pincode"] for r in self._query("SELECT id, pincode FROM users WHERE practice = 0")}
+        missing = {u for u, pin in out.items() if not pin}
+        if missing:
+            for r in self._query("SELECT user_id, contact FROM bookings ORDER BY created_at"):
+                if r["user_id"] in missing:
+                    pin = json.loads(self._cipher.decrypt(r["contact"])).get("pincode")
+                    if pin:
+                        out[r["user_id"]] = pin
+        return out
+
+    def users_with_relatives_linked(self) -> set[str]:
+        return {r["owner_id"] for r in self._query("SELECT DISTINCT owner_id FROM family_links")}
 
     def partner_for_key(self, api_key: str) -> Optional[dict]:
         rows = self._query("SELECT id FROM partners WHERE api_key_hash = ? AND active = 1", (hash_token(api_key),))

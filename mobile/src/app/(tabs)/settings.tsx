@@ -45,10 +45,10 @@ export default function SettingsScreen() {
   const { api, signOut } = useSession();
   const lock = useAppLock();
   const { data, error, reload } = useLoader(async () => {
-    const [profile, consents, me, sessions, pushState, clinics, grants, study] = await Promise.all([
+    const [profile, consents, me, sessions, pushState, clinics, grants, study, area] = await Promise.all([
       api.profile(false), api.consents(), api.me(), api.sessions(), api.pushStatus(), api.clinics(), api.grants(),
-      api.study().catch(() => null)]);
-    return { profile, me, sessions, clinics, grants, push: pushState.registered, studyOn: !!study?.enabled,
+      api.study().catch(() => null), api.myArea().catch(() => ({ pincode: null }))]);
+    return { profile, me, sessions, clinics, grants, push: pushState.registered, studyOn: !!study?.enabled, area: area.pincode,
              ai: consents.consents.some((x) => x.scope === AI_SCOPE && x.active),
              aiDocs: consents.consents.some((x) => x.scope === AI_DOCS_SCOPE && x.active),
              wa: consents.consents.some((x) => x.scope === WA_SCOPE && x.active) };
@@ -57,9 +57,12 @@ export default function SettingsScreen() {
   const [waist, setWaist] = useState('');
   const [riskMsg, setRiskMsg] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [pin, setPin] = useState<string | null>(null);
+  const [pinMsg, setPinMsg] = useState<string | null>(null);
 
   if (!data) return <Screen>{error ? <ErrorText>{error}</ErrorText> : <Loading />}</Screen>;
-  const { profile, ai, aiDocs, wa, me, sessions, push, clinics, grants, studyOn } = data;
+  const { profile, ai, aiDocs, wa, me, sessions, push, clinics, grants, studyOn, area } = data;
+  const pinValue = pin ?? area ?? '';
   const support = pushSupport();
   const birthValue = birth ?? profile.birth_date ?? '';
 
@@ -177,6 +180,23 @@ export default function SettingsScreen() {
           }} />
         </View>
         {msg && <Body muted style={{ marginTop: 6 }}>{msg}</Body>}
+      </Card>
+
+      <Card>
+        <H2>{t('Your area')}</H2>
+        <Body muted>{t('Your PIN code helps bring labs near you into the app: we count how many families in an area need a test. It’s only ever counted with others, never shared on its own.')}</Body>
+        <Field label={t('PIN code (optional)')} value={pinValue} onChangeText={(v) => setPin(v.replace(/\D/g, ''))}
+          keyboardType="number-pad" placeholder="411001" maxLength={6} />
+        <View style={styles.row}>
+          <Button title={t('Save')} disabled={!/^[1-9]\d{5}$/.test(pinValue) || pinValue === area} onPress={async () => {
+            try { await api.setArea(pinValue); setPinMsg(t('Saved.')); setPin(null); reload(); }
+            catch (e) { setPinMsg(e instanceof Error ? e.message : String(e)); }
+          }} />
+          {area ? (
+            <Button title={t('Remove')} onPress={async () => { await api.setArea(null); setPin(null); setPinMsg(t('Removed.')); reload(); }} />
+          ) : null}
+        </View>
+        {pinMsg && <Body muted style={{ marginTop: 6 }}>{pinMsg}</Body>}
       </Card>
 
       <Card>

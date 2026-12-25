@@ -211,6 +211,8 @@ export function createApi(token: string | null) {
                    contact: { name: string; phone: string; address?: string; pincode?: string } }) =>
       authed<Booking>('/v1/bookings', { method: 'POST', body }),
     bookings: () => authed<Booking[]>('/v1/bookings'),
+    myArea: () => authed<{ pincode: string | null }>('/v1/me/area'),
+    setArea: (pincode: string | null) => authed<{ pincode: string | null }>('/v1/me/area', { method: 'PUT', body: { pincode } }),
     myPartner: () => authed<PartnerBrand | null>('/v1/me/partner'),
     joinPartner: (slug: string) =>
       authed<{ partner: PartnerBrand | null; joined: boolean }>('/v1/me/partner', { method: 'POST', body: { slug } }),
