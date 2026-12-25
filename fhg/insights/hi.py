@@ -329,4 +329,26 @@ HI: dict[str, str] = {
 
     # --- check-up schedule: clinic referrals ---
     "your clinic completed the referral": "आपके क्लिनिक ने रेफ़रल पूरा किया",
+
+    # --- more conditions (fhg/terminology.py) ---
+    "Lung cancer": "फेफड़ों का कैंसर",
+    "Liver cancer": "लिवर का कैंसर",
+    "Cervical cancer": "गर्भाशय ग्रीवा (सर्विक्स) का कैंसर",
+    "Thyroid cancer": "थायरॉइड का कैंसर",
+    "Mouth (oral) cancer": "मुँह का कैंसर",
+    "Cardiomyopathy": "कार्डियोमायोपैथी (दिल की मांसपेशी की बीमारी)",
+    "Sudden cardiac death": "अचानक दिल रुकने से मृत्यु",
+    "Hypothyroidism (underactive thyroid)": "हाइपोथायरॉइडिज़्म (थायरॉइड कम काम करना)",
+    "Obesity": "मोटापा",
+    "Thalassemia": "थैलेसीमिया",
+    "Sickle cell disease": "सिकल सेल रोग",
+    "Chronic kidney disease": "किडनी की पुरानी बीमारी",
+    "Asthma": "दमा (अस्थमा)",
+    "Glaucoma": "ग्लूकोमा (काला मोतिया)",
+    "Osteoporosis": "ऑस्टियोपोरोसिस (हड्डियों का कमज़ोर होना)",
+    "Celiac disease": "सीलिएक रोग",
+    "Parkinson's disease": "पार्किंसंस रोग",
+    "Depression": "डिप्रेशन (अवसाद)",
+    "Bipolar disorder": "बाइपोलर डिसऑर्डर",
+    "Schizophrenia": "सिज़ोफ्रेनिया",
 }

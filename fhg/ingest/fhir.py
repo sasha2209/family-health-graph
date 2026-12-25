@@ -23,12 +23,17 @@ from ..models import (
 )
 from ..terminology import (
     BP_PANEL_CODES,
+    CONCEPTS_BY_CATEGORY,
+    ICD10,
+    ICD10_ALT,
     LOINC,
     LOINC_TO_OBSERVATION,
     OBSERVATION_TO_LOINC,
     category_from_code,
     category_from_text,
     primary_coding,
+    SNOMED,
+    SNOMED_DISPLAY,
 )
 
 ROLE_CODE_SYSTEM = "http://terminology.hl7.org/CodeSystem/v3-RoleCode"
@@ -233,10 +238,20 @@ def _parse_family_member(res: dict, source: str) -> FamilyMember:
 # --- export ------------------------------------------------------------------
 
 def _coded(category: Optional[str], name: str, code: Optional[str], system: Optional[str]) -> dict:
-    codings = []
+    """A CodeableConcept: the code the record came with, then SNOMED CT (with its preferred name) and ICD-10 for the
+    condition's category, so a receiver that knows either system can read it."""
+    codings: list[dict] = []
     if code and system:
-        codings.append({"system": system, "code": code})
-    elif category and (pc := primary_coding(category)):
+        codings.append({"system": system, "code": code}
+                       | ({"display": SNOMED_DISPLAY[code]} if system == SNOMED and code in SNOMED_DISPLAY else {}))
+    concept_ = CONCEPTS_BY_CATEGORY.get(category or "")
+    if concept_:
+        if concept_.snomed_codes and not any(c["system"] == SNOMED for c in codings):
+            sct = concept_.snomed_codes[0]
+            codings.append({"system": SNOMED, "code": sct, "display": SNOMED_DISPLAY.get(sct, concept_.display)})
+        if concept_.icd10_prefixes and not any(c["system"] in (ICD10, ICD10_ALT) for c in codings):
+            codings.append({"system": ICD10, "code": concept_.icd10_prefixes[0]})
+    elif category and (pc := primary_coding(category)) and not codings:
         codings.append({"system": pc[0], "code": pc[1]})
     concept: dict[str, Any] = {"text": name}
     if codings:
