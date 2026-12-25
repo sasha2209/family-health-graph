@@ -115,6 +115,17 @@
       <p class="muted small">Across every family in the pilot. The CSV shows counts from 1 to 4 as “&lt;5” so no family can be picked out.</p>
       <div id="report"></div>
     </div>
+    <div class="card">
+      <h2>Demand report for labs and hospitals</h2>
+      <p class="muted small">What families are due for, by test and PIN code, with the estimated value of those tests and
+        how many booked from the app. Counts only: 1 to 4 shows as “&lt;5” and small areas are grouped. This is the page to
+        show a lab.</p>
+      <div class="row" style="align-items:end">
+        <label class="f" style="max-width:220px">PIN codes starting with (optional)<input id="demand-area" inputmode="numeric" pattern="[1-9][0-9]{0,5}" maxlength="6" placeholder="411 for Pune"></label>
+        <button class="primary" id="demand-open">Open report</button>
+        <button id="demand-csv">Download CSV</button>
+      </div>
+    </div>
   </section>
 
   <section data-panel="partners" hidden>
@@ -364,6 +375,27 @@
     const url = URL.createObjectURL(await res.blob());
     const a = document.createElement('a'); a.href = url;
     a.download = (res.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1] || 'pilot-report.csv';
+    a.click(); URL.revokeObjectURL(url);
+  }));
+
+  async function demandFetch(format) {
+    const area = $('#demand-area').value.trim();
+    if (area && !/^[1-9][0-9]{0,5}$/.test(area)) throw new Error('Enter the start of a PIN code, e.g. 411.');
+    const res = await fetch(`/admin/demand-report?format=${format}${area ? `&area=${encodeURIComponent(area)}` : ''}`,
+                            { headers: { 'X-Admin-Key': key } });
+    if (!res.ok) throw new Error('Could not make the demand report');
+    return res;
+  }
+  $('#demand-open').addEventListener('click', guard(async () => {
+    const w = window.open('', '_blank');          // opened first, so pop-up blockers allow it
+    const url = URL.createObjectURL(new Blob([await (await demandFetch('html')).text()], { type: 'text/html' }));
+    if (w) w.location = url; else location.href = url;
+  }));
+  $('#demand-csv').addEventListener('click', guard(async () => {
+    const res = await demandFetch('csv');
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement('a'); a.href = url;
+    a.download = (res.headers.get('Content-Disposition') || '').match(/filename="([^"]+)"/)?.[1] || 'demand-report.csv';
     a.click(); URL.revokeObjectURL(url);
   }));
 

@@ -21,7 +21,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
-from . import auth, backup as backups, bookings, care, clinic, emergency, i18n, monitoring, pilot, practice, privacy, readiness, schedule, study, weekly, white_label, inbound, partners, push, risk_models, trends
+from . import auth, backup as backups, bookings, care, clinic, emergency, i18n, monitoring, pilot, practice, privacy, readiness, schedule, study, weekly, white_label, demand, inbound, partners, push, risk_models, trends
 from .connectors import abdm, smart
 from . import partner_oauth as poauth
 from .clinician_report import render_html as clinician_report_html
@@ -511,6 +511,10 @@ class BrandIn(BaseModel):
     logo_url: Optional[str] = Field(None, max_length=500)
     tagline: Optional[str] = Field(None, max_length=120)
     support_phone: Optional[str] = Field(None, max_length=20, pattern=r"^\+?[0-9 ()-]{6,20}$")
+
+
+class AreaIn(BaseModel):
+    pincode: Optional[str] = Field(None, pattern=r"^[1-9][0-9]{5}$", description="Indian PIN code; null to remove")
 
 
 class JoinPartnerIn(BaseModel):
@@ -2025,6 +2029,37 @@ def create_app(settings: Optional[Settings] = None,
                 "Cache-Control": "no-store"})
         return JSONResponse(r)
 
+    @app.get("/admin/demand-report", dependencies=[Depends(require_admin)])
+    def admin_demand_report(format: str = Query("json", pattern="^(json|csv|html)$"),
+                            area: Optional[str] = Query(None, pattern=r"^[1-9][0-9]{0,5}$",
+                                                        description="Only PIN codes starting with this, e.g. 411")) -> Response:
+        """What families are due for, by test and area, with estimated value and booking conversion: the document to
+        show a lab or hospital. Counts only; 1 to 4 shows as <5 (fhg/demand.py)."""
+        only = set(store.users_with_consent(study.CONSENT_STUDY)) if settings.study else None
+        areas = store.user_areas()
+        linked = store.users_with_relatives_linked()
+        by_user: dict[str, list[dict]] = {}
+        for b in store.all_bookings():
+            by_user.setdefault(b["user_id"], []).append(b)
+        families = []
+        for uid, pin in areas.items():
+            if only is not None and uid not in only:
+                continue
+            profile = store.get_profile(uid)
+            checks = checkups_for(uid, profile, generate_insights(profile))
+            families.append({"user_id": uid, "pincode": pin, "has_family_history": bool(profile.family),
+                             "linked_relative": uid in linked, "bookings": by_user.get(uid, []),
+                             "checkups": [{"id": c["id"], "status": c["status"]} for c in checks]})
+        r = demand.report(families, demand.test_prices(store.partners_with_catalog()), area_prefix=area)
+        store.audit("admin", "admin", "demand_report.viewed", {"area": area, "format": format})
+        name = f"demand-report-{r['generated_at'][:10]}"
+        if format == "csv":
+            return Response(demand.to_csv(r), media_type="text/csv; charset=utf-8", headers={
+                "Content-Disposition": f'attachment; filename="{name}.csv"', "Cache-Control": "no-store"})
+        if format == "html":
+            return HTMLResponse(demand.to_html(r), headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})
+        return JSONResponse(r)
+
     @app.get("/admin", response_class=HTMLResponse, include_in_schema=False)
     def admin_console() -> HTMLResponse:
         return HTMLResponse((PKG_DIR / "static" / "admin.html").read_text(),
@@ -2078,6 +2113,17 @@ def create_app(settings: Optional[Settings] = None,
         segno.make(f"{public_base(request)}/p/{brand['slug']}", error="m").save(
             buf, kind="svg", scale=6, border=2, dark="#1d1d1b", xmldecl=False)
         return Response(buf.getvalue(), media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=3600"})
+
+    @app.get("/v1/me/area")
+    def my_area(user_id: str = Depends(current_user)) -> dict:
+        """The PIN code the person gave, used only for counts by area."""
+        return {"pincode": store.user_pincode(user_id)}
+
+    @app.put("/v1/me/area")
+    def set_my_area(body: AreaIn, user_id: str = Depends(current_user)) -> dict:
+        store.set_user_pincode(user_id, body.pincode)
+        store.audit(user_id, "user", "area.set" if body.pincode else "area.removed")
+        return {"pincode": body.pincode}
 
     @app.get("/v1/me/partner")
     def my_partner(user_id: str = Depends(current_user)) -> Optional[dict]:
