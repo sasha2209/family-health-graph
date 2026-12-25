@@ -82,6 +82,12 @@ CREATE TABLE IF NOT EXISTS org_patients (
 );
 -- Referral partners (e.g. genetic counseling, testing labs) vetted by the platform.
 -- They authenticate with an API key (hash stored) and get signed, PHI-free webhooks.
+CREATE TABLE IF NOT EXISTS channels (
+    tag TEXT PRIMARY KEY,                 -- in the join link: /j/<tag>
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS partners (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
@@ -451,6 +457,7 @@ class Store:
         self._add_column_if_missing("users", "via_partner", "TEXT")
         self._add_column_if_missing("users", "via_partner_at", "TEXT")
         self._add_column_if_missing("users", "pincode", "TEXT")   # area only, for counts by area (demand report)
+        self._add_column_if_missing("users", "via_channel", "TEXT")   # the pilot channel whose join link they came from
         with self._conn:
             self._conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_partners_slug ON partners(slug)")
             self._conn.execute("CREATE INDEX IF NOT EXISTS idx_users_via_partner ON users(via_partner)")
@@ -761,6 +768,41 @@ class Store:
         rows = self._query("SELECT id, via_partner_at FROM users WHERE via_partner = ? AND practice = 0 "
                            "ORDER BY via_partner_at", (partner_id,))
         return [{"user_id": r["id"], "joined_at": r["via_partner_at"]} for r in rows]
+
+    # --- pilot channels (where families came from) -------------------------------------------------
+    def create_channel(self, tag: str, name: str, kind: str) -> dict:
+        with self._lock, self._conn:
+            self._conn.execute("INSERT INTO channels (tag, name, kind, created_at) VALUES (?, ?, ?, ?)",
+                               (tag, name, kind, _now()))
+        return self.channel(tag)
+
+    def channel(self, tag: str) -> Optional[dict]:
+        rows = self._query("SELECT tag, name, kind, created_at FROM channels WHERE tag = ?", (tag,))
+        return dict(rows[0]) if rows else None
+
+    def channels(self) -> list[dict]:
+        rows = self._query("SELECT c.tag, c.name, c.kind, c.created_at, COUNT(u.id) AS families FROM channels c "
+                           "LEFT JOIN users u ON u.via_channel = c.tag AND u.practice = 0 "
+                           "GROUP BY c.tag ORDER BY c.created_at")
+        return [dict(r) for r in rows]
+
+    def delete_channel(self, tag: str) -> bool:
+        """Only a channel no one has joined through, so the pilot report never loses where families came from."""
+        with self._lock, self._conn:
+            if self._conn.execute("SELECT 1 FROM users WHERE via_channel = ? LIMIT 1", (tag,)).fetchone():
+                return False
+            return self._conn.execute("DELETE FROM channels WHERE tag = ?", (tag,)).rowcount > 0
+
+    def user_created_at(self, user_id: str) -> Optional[str]:
+        rows = self._query("SELECT created_at FROM users WHERE id = ?", (user_id,))
+        return rows[0]["created_at"] if rows else None
+
+    def set_user_channel(self, user_id: str, tag: str) -> None:
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE users SET via_channel = ? WHERE id = ? AND via_channel IS NULL", (tag, user_id))
+
+    def user_channels(self) -> dict[str, Optional[str]]:
+        return {r["id"]: r["via_channel"] for r in self._query("SELECT id, via_channel FROM users WHERE practice = 0")}
 
     # --- area (PIN code), for counts by area ------------------------------------------------------
     def set_user_pincode(self, user_id: str, pincode: Optional[str]) -> None:

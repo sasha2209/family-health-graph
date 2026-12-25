@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 
 import { getRequestLang, type Lang } from './translate';
+import { clearPendingChannel, pendingChannel } from './channel';
 
 import type {
   AcceptResult,
@@ -211,6 +212,7 @@ export function createApi(token: string | null) {
                    contact: { name: string; phone: string; address?: string; pincode?: string } }) =>
       authed<Booking>('/v1/bookings', { method: 'POST', body }),
     bookings: () => authed<Booking[]>('/v1/bookings'),
+    recordChannel: (via: string) => authed<{ recorded: boolean }>('/v1/me/channel', { method: 'POST', body: { via } }),
     myArea: () => authed<{ pincode: string | null }>('/v1/me/area'),
     setArea: (pincode: string | null) => authed<{ pincode: string | null }>('/v1/me/area', { method: 'PUT', body: { pincode } }),
     myPartner: () => authed<PartnerBrand | null>('/v1/me/partner'),
@@ -283,8 +285,13 @@ export type Api = ReturnType<typeof createApi>;
 
 // Endpoints that work without an account.
 export const publicApi = {
-  createAccount: () =>
-    request<{ user_id: string; token: string }>('/v1/users', { method: 'POST', body: { device: DEVICE_NAME } }),
+  createAccount: async () => {
+    const via = pendingChannel();
+    const account = await request<{ user_id: string; token: string }>('/v1/users',
+      { method: 'POST', body: via ? { device: DEVICE_NAME, via } : { device: DEVICE_NAME } });
+    clearPendingChannel();
+    return account;
+  },
   authConfig: () => request<AuthConfig>('/v1/auth/config'),
   emailStart: (email: string) =>
     request<{ sent: boolean; expires_in_minutes: number }>('/v1/auth/email/start', { method: 'POST', body: { email } }),

@@ -3,6 +3,7 @@ import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, 
 import { Platform } from 'react-native';
 
 import { createApi, type Api } from './api';
+import { clearPendingChannel, pendingChannel } from './channel';
 
 const KEY = 'fhg_token';
 
@@ -51,7 +52,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     tokenStore.get().then((t) => { setToken(t); setReady(true); });
   }, []);
 
-  const signIn = useCallback(async (t: string) => { await tokenStore.set(t); setToken(t); }, []);
+  const signIn = useCallback(async (t: string) => {
+    await tokenStore.set(t);
+    // Came from a pilot channel's link and signed up by email, Apple or Google: count the channel. The server
+    // ignores it for an account that isn't new or already has one.
+    const via = pendingChannel();
+    if (via) { await createApi(t).recordChannel(via).catch(() => undefined); clearPendingChannel(); }
+    setToken(t);
+  }, []);
   const signOut = useCallback(async ({ revoke = true }: { revoke?: boolean } = {}) => {
     if (revoke && token) await createApi(token).logout().catch(() => undefined);
     await tokenStore.clear();

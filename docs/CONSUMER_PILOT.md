@@ -55,7 +55,7 @@ when a test is due."* Never lead with risk or fear; the app's items are prompts 
 
 | When | What |
 |---|---|
-| **Week −2 to −1** (by mid-January 2027) | Go-live checklist ([RUNNING_IN_PRODUCTION.md](RUNNING_IN_PRODUCTION.md)). Native-speaker review of the Marathi ([LANGUAGES.md](LANGUAGES.md)). Add the lab partner and its Pune price list in the console, so booking works and the demand report can estimate value. Hire the helper; line up the medical advisor. Make 5–10 introductions across three channels. Print QR posters. Optional: add channel tags (see below). |
+| **Week −2 to −1** (by mid-January 2027) | Go-live checklist ([RUNNING_IN_PRODUCTION.md](RUNNING_IN_PRODUCTION.md)). Native-speaker review of the Marathi ([LANGUAGES.md](LANGUAGES.md)). Add the lab partner and its Pune price list in the console, so booking works and the demand report can estimate value. Hire the helper; line up the medical advisor. Make 5–10 introductions across three channels. Create a channel join link per society, group or employer and print its QR code (see below). |
 | **Weeks 1–2** | First two channels go live. The helper runs 2–3 sessions a week. Check daily that sign-up, adding history and photo upload work on the phones people actually have. Replace the *(assumption)* numbers in the targets with what you see. |
 | **Weeks 3–6** | All channels running. Monday: pilot report and demand report (`area=411`). Drop the weakest channel and double down on the best. Week 6: apply the kill rule. |
 | **Weeks 6–8** | Push follow-through: remind families who are due, with the lab camp or home collection. The week-8 survey questions appear in the app automatically. |
@@ -92,8 +92,11 @@ A lab camp is usually paid for by the lab, in return for the bookings.
 4. The ask: be listed in the app for Pune at a fee per completed booking. Start with the labs that serve the PIN codes
    with the most families due.
 
-## One thing to build first (optional)
+## Channel join links
 
-**Channel tags.** Today the app can't tell which channel a family came from, so you can't compare societies against
-HR against Haldi-Kumkum. A tagged join link per channel (for example `/join?via=society-baner`), counted in the pilot
-report, would answer that. It's a small build; do it before week 1 if you want the comparison.
+Make one link per channel before week 1: console → Pilot report → **Channel join links**. Give it a name ("Baner
+housing society") and a tag ("society-baner"). Each gets a link (`/j/society-baner`) and a QR code to print or post in
+the society's WhatsApp group. Families who sign up through a link are counted for that channel (whether they start
+without an account or with email, Apple or Google), and the pilot report shows, per channel, how many joined, added
+relatives, booked a test and were active in the last 7 days. Use these numbers in week 3–6 to drop the weakest
+channel. Only the channel is recorded; a family keeps the channel they first came from.

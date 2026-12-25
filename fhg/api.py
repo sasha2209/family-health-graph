@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -331,6 +331,23 @@ class AcceptIn(BaseModel):
 
 class DeviceIn(BaseModel):
     device: Optional[str] = Field(None, max_length=80)  # e.g. "iPhone", shown in the devices list
+
+
+class NewUserIn(DeviceIn):
+    via: Optional[str] = Field(None, max_length=40, description="Pilot channel tag from a /j/<tag> join link")
+
+
+CHANNEL_TAG = r"^[a-z0-9][a-z0-9-]{1,39}$"
+
+
+class ViaIn(BaseModel):
+    via: str = Field(..., max_length=40)
+
+
+class ChannelIn(BaseModel):
+    tag: str = Field(..., pattern=CHANNEL_TAG, description="Lower-case letters, digits and dashes, e.g. society-baner")
+    name: str = Field(..., min_length=2, max_length=80)
+    kind: Literal["society", "women_group", "seniors", "employer", "clinic", "event", "online", "other"] = "other"
 
 
 class EmailStartIn(BaseModel):
@@ -735,12 +752,14 @@ def create_app(settings: Optional[Settings] = None,
         return request.client.host if request.client else "?"
 
     @app.post("/v1/users", status_code=201)
-    def create_user(request: Request, body: Optional[DeviceIn] = None) -> dict:
+    def create_user(request: Request, body: Optional[NewUserIn] = None) -> dict:
         """Anonymous account (try the app without signing in). Add an email or
         Apple/Google sign-in later via /v1/auth/* to secure it."""
         if not account_limit.allow(client_ip(request)):
             raise HTTPException(429, "Too many new accounts from this network. Try again in an hour.")
         user_id, token = store.create_user(body.device if body else None)
+        if body and body.via and store.channel(body.via):       # an unknown tag is ignored, never an error
+            store.set_user_channel(user_id, body.via)
         return {"user_id": user_id, "token": token,
                 "note": "Store this token securely. Add a sign-in method so the account can be recovered."}
 
@@ -2111,6 +2130,63 @@ def create_app(settings: Optional[Settings] = None,
         brand = brand_or_404(slug)
         buf = io.BytesIO()
         segno.make(f"{public_base(request)}/p/{brand['slug']}", error="m").save(
+            buf, kind="svg", scale=6, border=2, dark="#1d1d1b", xmldecl=False)
+        return Response(buf.getvalue(), media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=3600"})
+
+    # --- pilot channels: one join link per society, group or employer -------------------
+    def channel_out(c: dict, request: Request) -> dict:
+        base = public_base(request)
+        return {**c, "link": f"{base}/j/{c['tag']}", "qr": f"{base}/j/{c['tag']}/qr.svg"}
+
+    @app.get("/admin/channels", dependencies=[Depends(require_admin)])
+    def admin_channels(request: Request) -> list[dict]:
+        return [channel_out(c, request) for c in store.channels()]
+
+    @app.post("/admin/channels", dependencies=[Depends(require_admin)], status_code=201)
+    def admin_create_channel(body: ChannelIn, request: Request) -> dict:
+        if store.channel(body.tag):
+            raise HTTPException(409, "A channel with that tag already exists.")
+        c = store.create_channel(body.tag, body.name.strip(), body.kind)
+        store.audit("admin", "admin", "channel.created", {"tag": body.tag})
+        return channel_out({**c, "families": 0}, request)
+
+    @app.delete("/admin/channels/{tag}", dependencies=[Depends(require_admin)], status_code=204)
+    def admin_delete_channel(tag: str) -> Response:
+        if not store.channel(tag):
+            raise HTTPException(404, "No such channel.")
+        if not store.delete_channel(tag):
+            raise HTTPException(409, "Families have joined through this link, so it's kept for the pilot report.")
+        store.audit("admin", "admin", "channel.deleted", {"tag": tag})
+        return Response(status_code=204)
+
+    @app.post("/v1/me/channel")
+    def record_my_channel(body: ViaIn, user_id: str = Depends(current_user)) -> dict:
+        """For accounts made by a first email, Apple or Google sign-in after opening a channel's join link. Counts only
+        for a new account (made in the last day) that has no channel yet; otherwise it does nothing."""
+        created = store.user_created_at(user_id)
+        fresh = created and datetime.now(timezone.utc) - datetime.fromisoformat(created) <= timedelta(days=1)
+        if fresh and store.channel(body.via):
+            store.set_user_channel(user_id, body.via)
+            return {"recorded": True}
+        return {"recorded": False}
+
+    @app.get("/j/{tag}", include_in_schema=False)
+    def channel_join_link(tag: str) -> RedirectResponse:
+        """A channel's join link: opens the app with the channel noted, so a new account is counted for it.
+        An unknown or deleted tag still opens the app."""
+        c = store.channel(tag)
+        return RedirectResponse(f"/app/via/{c['tag']}" if c else "/app/", 302)
+
+    @app.get("/j/{tag}/qr.svg", include_in_schema=False)
+    def channel_join_qr(tag: str, request: Request):
+        import io
+
+        import segno
+
+        if not store.channel(tag):
+            raise HTTPException(404, "No such channel.")
+        buf = io.BytesIO()
+        segno.make(f"{public_base(request)}/j/{tag}", error="m").save(
             buf, kind="svg", scale=6, border=2, dark="#1d1d1b", xmldecl=False)
         return Response(buf.getvalue(), media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=3600"})
 
