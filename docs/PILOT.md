@@ -3,6 +3,8 @@
 **Goal:** one clinic, one city, 150–300 families, 8–12 weeks. At the end, show with real numbers that families build a
 useful family record, that it surfaces things worth acting on, and that people act on them.
 
+> No clinic? Run the community version instead: [CONSUMER_PILOT.md](CONSUMER_PILOT.md).
+
 ## Roles
 
 | Role | Who | Does |
