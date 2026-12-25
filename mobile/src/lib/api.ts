@@ -105,6 +105,12 @@ export const DEVICE_NAME =
   Platform.OS === 'ios' ? 'iPhone' : Platform.OS === 'android' ? 'Android phone' : 'Web browser';
 
 /** API bound to the signed-in user's token. */
+/** A lab or hospital that offers the app under its own name (fhg/white_label.py). */
+export type PartnerBrand = {
+  slug: string; display_name: string; color: string; logo_url: string | null; tagline: string | null;
+  support_phone: string | null; kind: string;
+};
+
 export function createApi(token: string | null) {
   const authed = <T,>(path: string, opts: Omit<Options, 'token'> = {}) => request<T>(path, { ...opts, token });
   return {
@@ -205,6 +211,10 @@ export function createApi(token: string | null) {
                    contact: { name: string; phone: string; address?: string; pincode?: string } }) =>
       authed<Booking>('/v1/bookings', { method: 'POST', body }),
     bookings: () => authed<Booking[]>('/v1/bookings'),
+    myPartner: () => authed<PartnerBrand | null>('/v1/me/partner'),
+    joinPartner: (slug: string) =>
+      authed<{ partner: PartnerBrand | null; joined: boolean }>('/v1/me/partner', { method: 'POST', body: { slug } }),
+    leavePartner: () => authed<void>('/v1/me/partner', { method: 'DELETE' }),
     cancelBooking: (id: string) => authed<Booking>(`/v1/bookings/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
     bookingDoneElsewhere: (id: string) =>
       authed<Booking>(`/v1/bookings/${encodeURIComponent(id)}/done-elsewhere`, { method: 'POST' }),
@@ -279,6 +289,9 @@ export const publicApi = {
   previewInvite: (inviteToken: string) => request<InvitePreview>(`/v1/invites/${encodeURIComponent(inviteToken)}`),
   declineInvite: (inviteToken: string) =>
     request<void>(`/v1/invites/${encodeURIComponent(inviteToken)}/decline`, { method: 'POST' }),
+  partnerBySlug: (slug: string) => request<PartnerBrand>(`/v1/public/partners/${encodeURIComponent(slug)}`),
+  joinPartnerAs: (token: string, slug: string) =>
+    request<{ partner: PartnerBrand | null; joined: boolean }>('/v1/me/partner', { method: 'POST', body: { slug }, token }),
   clinicByCode: (code: string) => request<{ name: string; code: string }>(`/v1/public/clinics/${encodeURIComponent(code)}`),
   sampleRecord: () => request<unknown>('/sample/fhir'),
 };

@@ -21,7 +21,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
-from . import auth, backup as backups, bookings, care, clinic, emergency, i18n, monitoring, pilot, practice, privacy, readiness, schedule, study, weekly, inbound, partners, push, risk_models, trends
+from . import auth, backup as backups, bookings, care, clinic, emergency, i18n, monitoring, pilot, practice, privacy, readiness, schedule, study, weekly, white_label, inbound, partners, push, risk_models, trends
 from .connectors import abdm, smart
 from . import partner_oauth as poauth
 from .clinician_report import render_html as clinician_report_html
@@ -502,6 +502,19 @@ class ReferralIn(BaseModel):
 class PracticeClinicIn(BaseModel):
     name: str = Field("Practice clinic", min_length=2, max_length=120)
     lang: str = Field("hi", pattern="^(hi|mr)$")
+
+
+class BrandIn(BaseModel):
+    slug: str = Field(..., min_length=3, max_length=40, description="The join link's name: /p/<slug>")
+    display_name: str = Field(..., min_length=2, max_length=60, description="The name customers see")
+    color: str = Field(..., description="Brand colour, hex, dark enough for white text")
+    logo_url: Optional[str] = Field(None, max_length=500)
+    tagline: Optional[str] = Field(None, max_length=120)
+    support_phone: Optional[str] = Field(None, max_length=20, pattern=r"^\+?[0-9 ()-]{6,20}$")
+
+
+class JoinPartnerIn(BaseModel):
+    slug: str = Field(..., min_length=3, max_length=40)
 
 
 class PartnerIn(BaseModel):
@@ -1983,8 +1996,10 @@ def create_app(settings: Optional[Settings] = None,
 
     @app.get("/admin/partners", dependencies=[Depends(require_admin)])
     def admin_list_partners() -> list[dict]:
-        catalogs = store.partner_catalogs()
-        return [p | {"catalog": catalogs.get(p["id"], [])} for p in store.partners(active_only=False)]
+        catalogs, brands = store.partner_catalogs(), store.partner_brands()
+        return [p | {"catalog": catalogs.get(p["id"], []),
+                     "brand": white_label.public_brand(brands[p["id"]]) if p["id"] in brands else None}
+                for p in store.partners(active_only=False)]
 
     @app.post("/admin/partners/{partner_id}/activate", dependencies=[Depends(require_admin)])
     def admin_activate_partner(partner_id: str) -> dict:
@@ -2020,6 +2035,77 @@ def create_app(settings: Optional[Settings] = None,
         if not store.set_partner_active(partner_id, False):
             raise HTTPException(404, "No such partner")
         return store.partner(partner_id)
+
+    # --- white label: a partner's own join link and look (fhg/white_label.py) ---
+    @app.put("/admin/partners/{partner_id}/brand", dependencies=[Depends(require_admin)])
+    def admin_partner_brand(partner_id: str, body: BrandIn, request: Request) -> dict:
+        if store.partner(partner_id) is None:
+            raise HTTPException(404, "No such partner")
+        slug, color = body.slug.strip().lower(), body.color.strip()
+        problems = white_label.brand_problems(slug, body.display_name, color, body.logo_url)
+        if problems:
+            raise HTTPException(422, " ".join(problems))
+        brand = {"display_name": body.display_name.strip(), "color": color.upper(), "logo_url": body.logo_url,
+                 "tagline": (body.tagline or "").strip() or None, "support_phone": body.support_phone}
+        if not store.set_partner_brand(partner_id, slug, brand):
+            raise HTTPException(409, f"Another partner already uses the link name '{slug}'.")
+        store.audit("admin", "admin", "partner.brand_set", {"partner_id": partner_id, "slug": slug})
+        return store.partner_brand(partner_id) | {"join_url": f"{public_base(request)}/p/{slug}"}
+
+    def brand_or_404(slug: str) -> dict:
+        brand = store.partner_by_slug(slug.lower())
+        if brand is None:
+            raise HTTPException(404, "This link isn't active. Ask the lab or hospital for a new one.")
+        return brand
+
+    @app.get("/v1/public/partners/{slug}")
+    def public_partner(slug: str) -> dict:
+        """A partner's look, for its join page."""
+        return white_label.public_brand(brand_or_404(slug))
+
+    @app.get("/p/{slug}", include_in_schema=False)
+    def partner_join_link(slug: str) -> RedirectResponse:
+        return RedirectResponse(f"/app/with/{brand_or_404(slug)['slug']}", 302)
+
+    @app.get("/p/{slug}/qr.svg", include_in_schema=False)
+    def partner_join_qr(slug: str, request: Request):
+        import io
+
+        import segno
+
+        brand = brand_or_404(slug)
+        buf = io.BytesIO()
+        segno.make(f"{public_base(request)}/p/{brand['slug']}", error="m").save(
+            buf, kind="svg", scale=6, border=2, dark="#1d1d1b", xmldecl=False)
+        return Response(buf.getvalue(), media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=3600"})
+
+    @app.get("/v1/me/partner")
+    def my_partner(user_id: str = Depends(current_user)) -> Optional[dict]:
+        """The lab or hospital this person joined through, to show its name in the app (null if none)."""
+        pid = store.user_partner(user_id)
+        brand = store.partner_brand(pid) if pid else None
+        return white_label.public_brand(brand) if brand and brand["active"] else None
+
+    @app.post("/v1/me/partner")
+    def join_partner(body: JoinPartnerIn, user_id: str = Depends(current_user)) -> dict:
+        """Joined through a partner's link. Shares nothing with the partner; the first partner a person joins through
+        stays (a second link doesn't switch them) until they remove it."""
+        brand = brand_or_404(body.slug)
+        current = store.user_partner(user_id)
+        if current is None:
+            store.set_user_partner(user_id, brand["partner_id"])
+            store.audit(user_id, "user", "partner.joined", {"partner": brand["display_name"]})
+        out = store.partner_brand(store.user_partner(user_id))
+        return {"partner": white_label.public_brand(out) if out else None,
+                "joined": current is None or current == brand["partner_id"]}
+
+    @app.delete("/v1/me/partner", status_code=204)
+    def leave_partner(user_id: str = Depends(current_user)) -> Response:
+        """Remove the partner's name from the app. Bookings already made with them are unaffected."""
+        if store.user_partner(user_id):
+            store.set_user_partner(user_id, None)
+            store.audit(user_id, "user", "partner.left")
+        return Response(status_code=204)
 
     # --- Connect with Family Health Graph: consented partner access (docs/FAMILY_HISTORY_API.md) ---
     @app.put("/admin/partners/{partner_id}/oauth", dependencies=[Depends(require_admin)])
@@ -2244,7 +2330,8 @@ def create_app(settings: Optional[Settings] = None,
     @app.get("/v1/insights/{rule_id}/tests")
     def insight_tests(rule_id: str, user_id: str = Depends(current_user)) -> dict:
         """Tests that answer this action item, who offers them, and the person's bookings for it."""
-        return {"tests": bookings.offers(rule_id, store.partners_with_catalog()),
+        return {"tests": white_label.prefer_partner(bookings.offers(rule_id, store.partners_with_catalog()),
+                                                    store.user_partner(user_id)),
                 "bookings": [booking_out(b) for b in store.bookings_for_user(user_id) if b["rule_id"] == rule_id]}
 
     @app.post("/v1/bookings", status_code=201)
@@ -2309,6 +2396,20 @@ def create_app(settings: Optional[Settings] = None,
             {"code": t, "name": bookings.TESTS[t]["name"], "prep": bookings.TESTS[t]["prep"]} for t in b["tests"]],
             "preferred_date": b["preferred_date"], "slot": b["slot"], "scheduled_for": b["scheduled_for"],
             "price_inr": b["price_inr"], "contact": b["contact"], "created_at": b["created_at"]}
+
+    @app.get("/v1/partner/dashboard")
+    def partner_dashboard(partner: dict = Depends(current_partner)) -> dict:
+        """What the app brings the partner: customers who joined through its link, bookings, repeat tests, value,
+        and how many of its customers are due for a check-up (counts only, small numbers hidden)."""
+        def due_checks(uid: str) -> list[str]:
+            profile = store.get_profile(uid)
+            return [c["id"] for c in checkups_for(uid, profile, generate_insights(profile))
+                    if c["status"] in ("due", "overdue")]
+        brand = store.partner_brand(partner["id"])
+        out = white_label.dashboard(
+            store.partner_customers(partner["id"]), store.bookings_for_partner(partner["id"]), due_checks,
+            lambda uid: bool(store.get_profile(uid).family))
+        return {"partner": partner["name"], "join_link": f"/p/{brand['slug']}" if brand else None} | out
 
     @app.get("/v1/partner/bookings")
     def partner_bookings(status: Optional[str] = Query(None), partner: dict = Depends(current_partner)) -> list[dict]:

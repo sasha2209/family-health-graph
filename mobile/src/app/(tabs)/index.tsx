@@ -4,6 +4,7 @@ import { Text, View } from 'react-native';
 
 import { Badge, Check, Progress, Row, Section } from '../../components/list';
 import { ScheduleCard } from '../../components/ScheduleCard';
+import { PartnerCard } from '../../components/PartnerCard';
 import { StudyCard } from '../../components/StudyCard';
 import { SurveyCard } from '../../components/SurveyCard';
 import { Banner, Body, Button, Card, ErrorText, H2, Loading, Screen, styles } from '../../components/ui';
@@ -100,6 +101,7 @@ export default function HomeScreen() {
         </View>
       )}
 
+      <PartnerCard />
       <ScheduleCard />
       <StudyCard />
       <SurveyCard />
