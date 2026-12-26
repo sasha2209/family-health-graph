@@ -65,7 +65,7 @@ def test_a_configured_server_is_ready(tmp_path):
         s.record_job_run(job, (NOW - timedelta(minutes=30)).isoformat(), "ok", {})
     r = readiness.run(ready_settings(tmp_path), s, ENV, NOW, ocr_languages=lambda: {"eng", "hin", "mar"})
     assert r["ready"] is True
-    assert {c["title"] for c in r["checks"] if c["status"] != "ok"} == {"A clinic", "A lab with a price list"}
+    assert {c["title"] for c in r["checks"] if c["status"] != "ok"} == {"Where families come from", "A lab with a price list"}
     assert not any("x" * 40 in c["detail"] or "a" * 40 in c["detail"] for c in r["checks"])   # never shows secrets
 
 
@@ -88,3 +88,17 @@ def test_console_endpoint(tmp_path):
     assert set(r) == {"ready", "counts", "checked_at", "checks"}
     assert by_title(r)["Practice clinics deleted"]["status"] == "warn"
     assert by_title(r)["Encryption key"]["status"] == "ok"
+
+
+def test_community_pilot_sources_and_common_prices(tmp_path):
+    s = store(tmp_path)
+    c = by_title(readiness.run(ready_settings(tmp_path), s, ENV, NOW, ocr_languages=set))
+    assert c["Where families come from"]["status"] == "warn" and "CONSUMER_PILOT" in c["Where families come from"]["fix"]
+    assert "Prices for the most common check-ups" not in c                   # no lab yet: one warning is enough
+    s.create_channel("society-baner", "Baner society", "society")
+    partner, _key, _secret = s.create_partner("Pune Labs", "lab", None)
+    s.set_partner_catalog(partner["id"], [{"test": "hba1c", "price_inr": 450}])
+    c = by_title(readiness.run(ready_settings(tmp_path), s, ENV, NOW, ocr_languages=set))
+    assert c["Where families come from"]["status"] == "ok" and "1 channel join link" in c["Where families come from"]["detail"]
+    assert c["Prices for the most common check-ups"]["status"] == "warn"
+    assert "Lipid profile" in c["Prices for the most common check-ups"]["detail"]

@@ -55,7 +55,7 @@ when a test is due."* Never lead with risk or fear; the app's items are prompts 
 
 | When | What |
 |---|---|
-| **Week −2 to −1** (by mid-January 2027) | Go-live checklist ([RUNNING_IN_PRODUCTION.md](RUNNING_IN_PRODUCTION.md)). Native-speaker review of the Marathi ([LANGUAGES.md](LANGUAGES.md)). Add the lab partner and its Pune price list in the console, so booking works and the demand report can estimate value. Hire the helper; line up the medical advisor. Make 5–10 introductions across three channels. Create a channel join link per society, group or employer and print its QR code (see below). |
+| **Week −2 to −1** (by mid-January 2027) | Work through the [launch checklist](LAUNCH_CHECKLIST.md). Go-live checklist ([RUNNING_IN_PRODUCTION.md](RUNNING_IN_PRODUCTION.md)). Native-speaker review of the Marathi ([LANGUAGES.md](LANGUAGES.md)). Add the lab partner and its Pune price list in the console, so booking works and the demand report can estimate value. Hire the helper; line up the medical advisor. Make 5–10 introductions across three channels. Create a channel join link per society, group or employer and print its QR code (see below). |
 | **Weeks 1–2** | First two channels go live. The helper runs 2–3 sessions a week. Check daily that sign-up, adding history and photo upload work on the phones people actually have. Replace the *(assumption)* numbers in the targets with what you see. |
 | **Weeks 3–6** | All channels running. Monday: pilot report and demand report (`area=411`). Drop the weakest channel and double down on the best. Week 6: apply the kill rule. |
 | **Weeks 6–8** | Push follow-through: remind families who are due, with the lab camp or home collection. The week-8 survey questions appear in the app automatically. |

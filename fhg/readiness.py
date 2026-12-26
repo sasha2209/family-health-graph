@@ -138,13 +138,26 @@ def run(settings, store, env: Mapping[str, str], now: Optional[datetime] = None,
     # --- the pilot -----------------------------------------------------------------------------
     pilot = "Pilot"
     counts = store.counts()
-    add(pilot, "A clinic", counts["clinics"] > 0, f"{counts['clinics']} clinic(s) set up.",
-        "No clinic yet.", "The clinic's lead creates it in the app or portal; staff join with the staff code.", WARN)
+    channels = store.channels()
+    sources = [f"{counts['clinics']} clinic(s)"] if counts["clinics"] else []
+    sources += [f"{len(channels)} channel join link(s)"] if channels else []
+    add(pilot, "Where families come from", bool(sources), " and ".join(sources) + " set up.",
+        "No clinic and no channel join links yet.",
+        "For a clinic pilot, the clinic's lead creates it in the app or portal (docs/PILOT.md). For a community "
+        "pilot, make a join link per society, group or employer in Pilot report (docs/CONSUMER_PILOT.md).", WARN)
     labs = [p for p in store.partners() if p["kind"] == "lab"]
     priced = store.partner_catalogs()
     add(pilot, "A lab with a price list", any(p["id"] in priced for p in labs),
         "Families can book tests.", "No active lab with a price list: \"Get tested\" has nothing to offer.",
         "Add the lab partner and its prices in Partners.", WARN)
+    offered = {item["test"] for p in labs for item in (priced.get(p["id"]) or [])}
+    common = {"Blood sugar (HbA1c or fasting)": {"hba1c", "fasting_glucose"}, "Lipid profile": {"lipid_profile"}}
+    missing = [name for name, tests in common.items() if not offered & tests]
+    if any(p["id"] in priced for p in labs):
+        add(pilot, "Prices for the most common check-ups", not missing,
+            "Blood sugar and lipid profile can be booked, so the demand report can value them.",
+            f"No lab lists: {', '.join(missing)}. These are the check-ups families are most often due for.",
+            "Ask the lab for these prices and add them to its price list in Partners.", WARN)
     leftover = store.practice_orgs()
     add(pilot, "Practice clinics deleted", not leftover, "No practice clinics left.",
         f"{len(leftover)} practice clinic(s) still exist.", "Delete them in Practice clinic once training is done.",
