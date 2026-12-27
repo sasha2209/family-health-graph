@@ -100,3 +100,9 @@ the society's WhatsApp group. Families who sign up through a link are counted fo
 without an account or with email, Apple or Google), and the pilot report shows, per channel, how many joined, added
 relatives, booked a test and were active in the last 7 days. Use these numbers in week 3–6 to drop the weakest
 channel. Only the channel is recorded; a family keeps the channel they first came from.
+
+**Family health tree sheet.** Each channel link also has a one-page printable sheet in Marathi, Hindi and English
+(`/sheet?lang=mr&via=<tag>`, linked next to each channel in the console). Families fill in three generations on paper,
+see which check-ups that can mean for them, and scan its QR code, which is the channel's link, to keep it in the app.
+Hand it out at camps and sessions, or save it as a PDF from the browser and forward it on WhatsApp. It's a reason to
+talk to families before asking them to install anything.

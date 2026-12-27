@@ -21,7 +21,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, Field
 
-from . import auth, backup as backups, bookings, care, clinic, emergency, i18n, monitoring, pilot, practice, privacy, readiness, schedule, study, weekly, white_label, demand, inbound, partners, push, risk_models, trends
+from . import auth, backup as backups, bookings, care, clinic, emergency, i18n, monitoring, pilot, practice, privacy, readiness, schedule, study, weekly, white_label, demand, sheet, inbound, partners, push, risk_models, trends
 from .connectors import abdm, smart
 from . import partner_oauth as poauth
 from .clinician_report import render_html as clinician_report_html
@@ -2176,6 +2176,15 @@ def create_app(settings: Optional[Settings] = None,
         An unknown or deleted tag still opens the app."""
         c = store.channel(tag)
         return RedirectResponse(f"/app/via/{c['tag']}" if c else "/app/", 302)
+
+    @app.get("/sheet", response_class=HTMLResponse, include_in_schema=False)
+    def family_health_tree_sheet(request: Request, lang: str = Query("mr", pattern="^(en|hi|mr)$"),
+                                 via: Optional[str] = Query(None, max_length=40)) -> HTMLResponse:
+        """The printable family health tree (fhg/sheet.py). With ``via``, its QR code is that channel's join link."""
+        c = store.channel(via) if via else None
+        url = f"{public_base(request)}/j/{c['tag']}" if c else f"{public_base(request)}/app/"
+        return HTMLResponse(sheet.render(lang, url, c["name"] if c else ""),
+                            headers={"Cache-Control": "no-store", "X-Robots-Tag": "noindex"})
 
     @app.get("/j/{tag}/qr.svg", include_in_schema=False)
     def channel_join_qr(tag: str, request: Request):

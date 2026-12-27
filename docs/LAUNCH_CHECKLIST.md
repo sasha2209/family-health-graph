@@ -57,6 +57,8 @@ Those items are marked ⚙. Aim for "Go-live check: ready" and only warnings you
       seniors' association and employer.
 - [ ] Each link's **QR code** printed on a poster or card, with the channel's name written small in a corner so the
       helper doesn't mix them up. Scan every printed code once before handing it out.
+- [ ] The **family health tree sheet** for each channel (console → Channel join links → Health tree sheet), printed
+      for camps and saved as a PDF for WhatsApp. Its Hindi and Marathi reviewed with the rest of the app.
 - [ ] The WhatsApp message for each society group, with its own link.
 - [ ] 5–10 introductions made, and the first two session dates fixed.
 
