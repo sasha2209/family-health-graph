@@ -119,7 +119,8 @@
       <h2>Channel join links</h2>
       <p class="muted small">One link (and QR code) per housing society, women's group, senior citizens' association or
         employer. New families who sign up through a link are counted for that channel in the pilot report, so you can
-        see which channel works. Only the channel is recorded.</p>
+        see which channel works. Only the channel is recorded. Each link also has a printable family health tree sheet
+        whose QR code is that link: print it from the browser (A4), or save it as a PDF to forward on WhatsApp.</p>
       <form id="channel-form" class="grid2">
         <label class="f">Name<input name="name" required minlength="2" maxlength="80" placeholder="Baner housing society"></label>
         <label class="f">Tag, used in the link<input name="tag" required pattern="[a-z0-9][a-z0-9\-]{1,39}" maxlength="40" placeholder="society-baner"></label>
@@ -407,7 +408,9 @@
     const list = await api('/admin/channels');
     $('#channels tbody').innerHTML = list.length ? list.map((c) => `<tr><td>${esc(c.name)}<div class="muted small">${esc(c.kind.replace(/_/g, ' '))}</div></td>
       <td><a href="${esc(c.link)}" target="_blank" rel="noopener">${esc(c.link.replace(/^https?:\/\//, ''))}</a>
-        · <a href="${esc(c.qr)}" target="_blank" rel="noopener">QR code</a></td>
+        · <a href="${esc(c.qr)}" target="_blank" rel="noopener">QR code</a>
+        <div class="small">Health tree sheet: ${[['mr', 'मराठी'], ['hi', 'हिंदी'], ['en', 'English']].map(([l, n]) =>
+          `<a href="/sheet?lang=${l}&via=${encodeURIComponent(c.tag)}" target="_blank" rel="noopener">${n}</a>`).join(' · ')}</div></td>
       <td class="num">${esc(c.families)}</td>
       <td>${c.families ? '' : `<button data-delete-channel="${esc(c.tag)}">Delete</button>`}</td></tr>`).join('')
       : '<tr><td colspan="4" class="muted">No channel links yet.</td></tr>';
