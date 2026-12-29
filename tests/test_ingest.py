@@ -164,3 +164,40 @@ def test_csv_warnings_and_errors():
     assert p.conditions[0].category == "type_2_diabetes"
     with pytest.raises(CsvImportError):
         parse_family_csv("name,age\nx,1\n")
+
+
+# --- sentences about more than one relative ------------------------------------------------
+
+def _by_rel(text):
+    from fhg.ingest.text import parse_family_history_text
+    f = parse_family_history_text(text)
+    return ({m.relationship.value: [(c.category, c.onset_age) for c in m.conditions] for m in f.family},
+            {m.relationship.value for m in f.family if m.deceased})
+
+
+@pytest.mark.parametrize("text, expected, deceased", [
+    ("My mother has diabetes and my father had a heart attack at 50",
+     {"mother": [("type_2_diabetes", None)], "father": [("coronary_artery_disease", 50)]}, set()),
+    ("My mother had breast cancer at 45 and my grandmother died of ovarian cancer",
+     {"mother": [("breast_cancer", 45)], "grandmother": [("ovarian_cancer", None)]}, {"grandmother"}),
+    ("My uncle had colon cancer at 40, my aunt had breast cancer",
+     {"uncle": [("colorectal_cancer", 40)], "aunt": [("breast_cancer", None)]}, set()),
+    ("Diabetes in mother and heart disease in father",
+     {"mother": [("type_2_diabetes", None)], "father": [("coronary_artery_disease", None)]}, set()),
+    ("Mother's sister had breast cancer at 40 and my father had colon cancer",
+     {"maternal_aunt": [("breast_cancer", 40)], "father": [("colorectal_cancer", None)]}, set()),
+    # named together, or "so did": both get it
+    ("My mother and father both have diabetes",
+     {"mother": [("type_2_diabetes", None)], "father": [("type_2_diabetes", None)]}, set()),
+    ("My father had a heart attack at 52 and so did my uncle",
+     {"father": [("coronary_artery_disease", 52)], "uncle": [("coronary_artery_disease", None)]}, set()),
+    ("My father had diabetes and my mother too",
+     {"father": [("type_2_diabetes", None)], "mother": [("type_2_diabetes", None)]}, set()),
+    # Hindi and Hinglish
+    ("पिताजी को मधुमेह है और माँ को उच्च रक्तचाप है",
+     {"father": [("type_2_diabetes", None)], "mother": [("hypertension", None)]}, set()),
+    ("Meri maa ko sugar hai aur papa ko BP hai",
+     {"mother": [("type_2_diabetes", None)], "father": [("hypertension", None)]}, set()),
+])
+def test_each_relative_gets_their_own_conditions(text, expected, deceased):
+    assert _by_rel(text) == (expected, deceased)
