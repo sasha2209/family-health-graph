@@ -79,6 +79,7 @@ _SIDE_RE = re.compile(
 _DISTINCT_RE = re.compile(r"(?:other|another|second|older|younger|oldest|youngest|twin)\s+$")
 _SELF_RE = re.compile(r"(?<![a-z'])(i|i've|i'm|me|myself)(?![a-z'])")
 _DECEASED_RE = re.compile(r"\b(died|passed away|passed|deceased|death)\b")
+_SAME_RE = re.compile(r"\b(so did|so does|so has|too|as well|also|same)\b")
 
 _AGE_PATTERNS: list[tuple[re.Pattern, bool]] = [
     (re.compile(r"\b(?:at|aged?|age of)\s+(?:about|around|roughly|approximately|~)\s*(\d{1,3})\b"), True),
@@ -173,42 +174,72 @@ def parse_family_history_text(text: str) -> HealthProfile:
         if not conditions:
             continue
 
-        rel_matches = list(_REL_RE.finditer(sentence))
-        targets: list[FamilyMember] = []
-        for m in rel_matches:
+        # Each relative mention, and relatives named together ("my mother and father") as one group: a condition
+        # belongs to the group it's said about, not to every relative in the sentence.
+        groups: list[tuple[int, int, list[FamilyMember]]] = []          # (start, end, members)
+        for m in _REL_RE.finditer(sentence):
             rel = _BASE_WORDS[m.group(0)]
             if side and rel in _UNSIDED_TO_SIDED:
                 rel = Relationship(f"{side}_{_UNSIDED_TO_SIDED[rel]}")
             distinct = bool(_DISTINCT_RE.search(sentence[max(0, m.start() - 12): m.start()]))
             member = get_member(rel, distinct)
-            if member not in targets:
-                targets.append(member)
+            joined = groups and not any(groups[-1][1] <= c[2] < m.start() for c in conditions)
+            if joined:
+                start, _end, mems = groups[-1]
+                groups[-1] = (start, m.end(), mems if member in mems else [*mems, member])
+            else:
+                groups.append((m.start(), m.end(), [member]))
 
-        is_self = not targets and bool(_SELF_RE.search(sentence))
-        if not targets and not is_self:
+        is_self = not groups and bool(_SELF_RE.search(sentence))
+        if not groups and not is_self:
             continue
 
-        deceased = bool(_DECEASED_RE.search(sentence))
-        lone_age = _find_age(sentence)
+        # "Diabetes in mother and heart disease in father": conditions come before the relative they're about.
+        before = bool(groups) and conditions[0][2] < groups[0][0]
 
-        for i, (category, matched, _start, end) in enumerate(conditions):
-            next_start = conditions[i + 1][2] if i + 1 < len(conditions) else len(sentence)
-            age, estimated = _find_age(sentence[end:next_start])
-            if age is None and len(conditions) == 1:
-                age, estimated = lone_age
-            cond_kwargs = dict(
-                name=matched, category=category, onset_age=age,
-                age_estimated=estimated, source="text",
-            )
+        def group_of(cond_start: int) -> int:
+            if before:
+                return next((g for g, (gs, _, _) in enumerate(groups) if gs > cond_start), len(groups) - 1)
+            return max((g for g, (gs, _, _) in enumerate(groups) if gs <= cond_start), default=0)
+
+        def span(g: int) -> tuple[int, int]:
+            """The part of the sentence about group ``g``."""
+            if before:
+                return (groups[g - 1][1] if g else 0), groups[g][1]
+            return (groups[g][0] if g else 0), (groups[g + 1][0] if g + 1 < len(groups) else len(sentence))
+
+        per_group: dict[int, list[Condition]] = {}
+        for i, (category, matched, start, end) in enumerate(conditions):
+            g = group_of(start) if groups else None
+            limit = conditions[i + 1][2] if i + 1 < len(conditions) else len(sentence)
+            if g is not None and not before:
+                limit = min(limit, span(g)[1])
+            age, estimated = _find_age(sentence[end:limit])
+            if age is None and (sum(1 for c in conditions if (group_of(c[2]) if groups else None) == g) == 1):
+                lo, hi = span(g) if groups else (0, len(sentence))
+                age, estimated = _find_age(sentence[lo:hi])
+            cond = Condition(name=matched, category=category, onset_age=age, age_estimated=estimated, source="text")
             if is_self:
-                fragment.conditions.append(Condition(**cond_kwargs))
-                continue
-            for member in targets:
-                if any(c.category == category for c in member.conditions):
-                    continue
-                member.conditions.append(Condition(**cond_kwargs))
-                if deceased:
-                    member.deceased = True
+                fragment.conditions.append(cond)
+            else:
+                per_group.setdefault(g, []).append(cond)
+
+        # "...and so did my uncle": a later relative with no condition of their own shares the previous one's.
+        for g in range(1, len(groups)):
+            last_end = max((c[3] for c in conditions if group_of(c[2]) == g - 1), default=groups[g][0])
+            if g not in per_group and g - 1 in per_group and _SAME_RE.search(sentence[last_end:span(g)[1]]):
+                per_group[g] = [c.model_copy(update={"onset_age": None, "age_estimated": False}) for c in per_group[g - 1]]
+
+        for g, conds in per_group.items():
+            lo, hi = span(g) if len(groups) > 1 else (0, len(sentence))
+            deceased = bool(_DECEASED_RE.search(sentence[lo:hi]))
+            for member in groups[g][2]:
+                for cond in conds:
+                    if any(c.category == cond.category for c in member.conditions):
+                        continue
+                    member.conditions.append(cond.model_copy())
+                    if deceased:
+                        member.deceased = True
 
     fragment.family = members
     return fragment
