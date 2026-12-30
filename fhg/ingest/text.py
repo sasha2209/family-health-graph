@@ -79,6 +79,15 @@ _SIDE_RE = re.compile(
 _DISTINCT_RE = re.compile(r"(?:other|another|second|older|younger|oldest|youngest|twin)\s+$")
 _SELF_RE = re.compile(r"(?<![a-z'])(i|i've|i'm|me|myself)(?![a-z'])")
 _DECEASED_RE = re.compile(r"\b(died|passed away|passed|deceased|death)\b")
+# "BP" / "high BP" as said in India means high blood pressure, but not "BP 140/90" (a reading). Only here, in typed
+# family history: lab reports go through fhg/documents, where "BP" is a measurement.
+_READING = r"(?!\s*(?:[:=-]|\b(?:is|was|of|reading|level|at)\b)?\s*\d)"
+_BP_RE = re.compile(rf"\b(?:high\s+)?b\.?p\b\.?{_READING}", re.I)
+# Likewise "sugar" = diabetes, but not "blood sugar 110" or "fasting sugar".
+_SUGAR_RE = re.compile(rf"(?<!blood )(?<!fasting )(?<!random )\b(?:high\s+)?sugar\b{_READING}", re.I)
+# "my brother and I", "I and my mother": you, named together with relatives.
+_SELF_WITH_RE = re.compile(r"(?:\b(?:and|&)\s+)(i)(?![a-z'])|(?<![a-z'])(i)(?=\s+(?:and|&)\s)")
+_SELF = object()
 _SAME_RE = re.compile(r"\b(so did|so does|so has|too|as well|also|same)\b")
 
 _AGE_PATTERNS: list[tuple[re.Pattern, bool]] = [
@@ -144,7 +153,7 @@ def parse_family_history_text(text: str) -> HealthProfile:
     """Return a profile fragment containing what the text describes (English, Hindi or Hinglish)."""
     from ..i18n import normalize_family_text
 
-    text = normalize_family_text(text)
+    text = _SUGAR_RE.sub("diabetes", _BP_RE.sub("high blood pressure", normalize_family_text(text)))
     fragment = HealthProfile()
     members: list[FamilyMember] = []
 
@@ -176,19 +185,26 @@ def parse_family_history_text(text: str) -> HealthProfile:
 
         # Each relative mention, and relatives named together ("my mother and father") as one group: a condition
         # belongs to the group it's said about, not to every relative in the sentence.
-        groups: list[tuple[int, int, list[FamilyMember]]] = []          # (start, end, members)
-        for m in _REL_RE.finditer(sentence):
-            rel = _BASE_WORDS[m.group(0)]
-            if side and rel in _UNSIDED_TO_SIDED:
-                rel = Relationship(f"{side}_{_UNSIDED_TO_SIDED[rel]}")
-            distinct = bool(_DISTINCT_RE.search(sentence[max(0, m.start() - 12): m.start()]))
-            member = get_member(rel, distinct)
-            joined = groups and not any(groups[-1][1] <= c[2] < m.start() for c in conditions)
+        groups: list[tuple[int, int, list]] = []          # (start, end, members); _SELF is you
+        mentions = [(m.start(), m.end(), m) for m in _REL_RE.finditer(sentence)]
+        if mentions:
+            mentions += [(m.start(m.lastindex), m.end(m.lastindex), None) for m in _SELF_WITH_RE.finditer(sentence)]
+        for start_, end_, m in sorted(mentions, key=lambda x: x[0]):
+            if m is None:
+                member = _SELF
+            else:
+                rel = _BASE_WORDS[m.group(0)]
+                if side and rel in _UNSIDED_TO_SIDED:
+                    rel = Relationship(f"{side}_{_UNSIDED_TO_SIDED[rel]}")
+                distinct = bool(_DISTINCT_RE.search(sentence[max(0, m.start() - 12): m.start()]))
+                member = get_member(rel, distinct)
+            m_start, m_end = start_, end_
+            joined = groups and not any(groups[-1][1] <= c[2] < m_start for c in conditions)
             if joined:
                 start, _end, mems = groups[-1]
-                groups[-1] = (start, m.end(), mems if member in mems else [*mems, member])
+                groups[-1] = (start, m_end, mems if member in mems else [*mems, member])
             else:
-                groups.append((m.start(), m.end(), [member]))
+                groups.append((m_start, m_end, [member]))
 
         is_self = not groups and bool(_SELF_RE.search(sentence))
         if not groups and not is_self:
@@ -234,6 +250,11 @@ def parse_family_history_text(text: str) -> HealthProfile:
             lo, hi = span(g) if len(groups) > 1 else (0, len(sentence))
             deceased = bool(_DECEASED_RE.search(sentence[lo:hi]))
             for member in groups[g][2]:
+                if member is _SELF:
+                    for cond in conds:
+                        if not any(c.category == cond.category for c in fragment.conditions):
+                            fragment.conditions.append(cond.model_copy())
+                    continue
                 for cond in conds:
                     if any(c.category == cond.category for c in member.conditions):
                         continue

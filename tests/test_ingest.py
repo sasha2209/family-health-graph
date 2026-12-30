@@ -198,6 +198,27 @@ def _by_rel(text):
      {"father": [("type_2_diabetes", None)], "mother": [("hypertension", None)]}, set()),
     ("Meri maa ko sugar hai aur papa ko BP hai",
      {"mother": [("type_2_diabetes", None)], "father": [("hypertension", None)]}, set()),
+    ("Papa aur chacha dono ko diabetes hai",
+     {"father": [("type_2_diabetes", None)], "paternal_uncle": [("type_2_diabetes", None)]}, set()),
+    # "BP" and "sugar" as said in India, but not a reading
+    ("My mom, dad and brother have high BP", {"mother": [("hypertension", None)], "father": [("hypertension", None)],
+                                              "brother": [("hypertension", None)]}, set()),
+    ("Dad has B.P. and sugar", {"father": [("hypertension", None), ("type_2_diabetes", None)]}, set()),
+    ("My mother's BP is 150/90 and she has diabetes", {"mother": [("type_2_diabetes", None)]}, set()),
+    ("Mother blood sugar was 180", {}, set()),
 ])
+
 def test_each_relative_gets_their_own_conditions(text, expected, deceased):
     assert _by_rel(text) == (expected, deceased)
+
+
+@pytest.mark.parametrize("text, family, mine", [
+    ("My brother and I have asthma", {"brother": ["asthma"]}, ["asthma"]),
+    ("I and my mother have thyroid cancer", {"mother": ["thyroid_cancer"]}, ["thyroid_cancer"]),
+    ("My mother told me she has diabetes", {"mother": ["type_2_diabetes"]}, []),     # "me" here isn't you having it
+])
+def test_you_named_with_relatives(text, family, mine):
+    from fhg.ingest.text import parse_family_history_text
+    f = parse_family_history_text(text)
+    assert {m.relationship.value: [c.category for c in m.conditions] for m in f.family} == family
+    assert [c.category for c in f.conditions] == mine

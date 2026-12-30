@@ -169,8 +169,6 @@ def normalize_family_text(text: str) -> str:
     else:
         return text
     out = re.sub(r"\bhad\s+had\b", "had", out)
-    # One relative per sentence: the parser attaches conditions to every relative in a sentence.
-    out = re.sub(rf"\s*(?:,|;|\band\b)\s*(?=(?:{_RELATIVE})\b)", ". ", out, flags=re.I)
     return re.sub(r"[ \t]+", " ", out).strip()
 
 
